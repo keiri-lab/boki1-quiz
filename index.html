@@ -509,6 +509,19 @@
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
   }
   .scratch-home[hidden] { display: none; }
+  /* 拡大縮小（下書き欄の右下）。「100%」の所を押すと元の大きさ・位置に戻る */
+  .scratch-zoom {
+    position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  .scratch-zoom button {
+    min-width: 38px; min-height: 34px; padding: 0 8px;
+    border: 1px solid var(--rule); border-radius: 4px; background: var(--card); color: var(--text);
+    font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; touch-action: manipulation;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); font-variant-numeric: tabular-nums;
+  }
+  .scratch-zoom button:disabled { opacity: 0.4; cursor: default; }
+  .scratch-zoom .zl { min-width: 58px; font-size: 0.78rem; }
   .scratch-hint { margin: 6px 0 0; font-size: 0.72rem; line-height: 1.5; color: var(--muted); }
   .calc:focus { outline: none; }
   .calc-display { margin-bottom: 10px; padding: 4px 12px 6px; border: 1px solid var(--rule); border-radius: 3px; background: var(--card); }
@@ -693,6 +706,11 @@ const CONFIG = {
   //   "always" … PCでも出す
   //   "off"    … 出さない（端末のキーボードで入力）
   numpad: "touch",
+
+  // Apple Pencil の「手書き入力（スクリブル）」で回答欄に文字が書き込まれないようにする（画面内テンキーを使う端末だけ）。
+  // 回答欄を「読み取り専用」にしておき、テンキー・電卓からの入力だけを受け付ける。外付けキーボードで打ったときだけ書き込めるようにする。
+  // false にすると制限しない（手書き入力で回答欄に書ける）
+  blockPencilHandwriting: true,
   // テンキーを回答欄の右・左どちらに置くかの初期値（"right" か "left"）。
   // 受験者がトップ画面で選ぶと、その端末ではそちらが優先されます。幅340px未満のとても狭い画面だけは、回答欄の下に出します
   numpadSide: "right",
@@ -709,8 +727,13 @@ const CONFIG = {
   scratchpad: {
     enabled: true,           // false にすると下書き欄を出さない
     wideInLandscape: true,   // 画面を横にしたとき（幅600px以上）、出題画面（問題文・下書き欄など）を画面の横幅いっぱいまで広げる（電卓の大きさは変えない）。false で従来どおり
-    landscapeMaxWidth: 1400, // 横にしたときの出題画面の最大の横幅（px）。大きなモニターで広がりすぎないように
+    landscapeMaxWidth: 1400, // 横にしたときの出題画面の最大の横幅（px）。PCの大きなモニターで広がりすぎないように
+    touchFullWidth: true,    // タッチ操作できる端末（iPadなど）では、上の上限を使わず画面の横幅いっぱいまで広げる。
+                             // Safari の表示を縮小（ページの拡大縮小で75％など）すると、12.9インチiPadでも横幅が1400pxを超えて左右が余るため。false で上限を使う
     wideMinWidth: 900,       // 縦向きでも、画面の幅がこれ以上（px）なら出題画面を広げる（12.9インチiPad Proの縦向きは1024px。11インチは834pxなので対象外）
+    zoomMin: 0.5,            // 下書き欄を縮小できる下限（0.5＝50％）。2本指でつまむ・広げる、または「－」「＋」で拡大縮小します
+    zoomMax: 3,              // 下書き欄を拡大できる上限（3＝300％）
+    zoomStep: 1.25,          // 「－」「＋」を1回押したときの倍率（1.25＝1.25倍ずつ）
   },
 
   // 計算問題（記述式）では、iPad・PCなど幅600px以上の画面で、下書き欄と電卓を開いた状態で始める（false で閉じた状態から）。
@@ -720,6 +743,11 @@ const CONFIG = {
   // 理論問題（4択）を「選択肢の1つが問いの答えとして当てはまるかを〇×で答える」形で出す割合（0〜1。0 で使わない）。
   // 答えの選択肢の場所や形を覚えてしまわないようにするためのものです
   theoryOxRate: 0.4,
+
+  // 1回の出題（quizSize 問）に入れる仕訳問題の上限。上限を超えた分は次回以降に回します（山札から外すのではなく、後回し）。
+  // 論点別テストなど出題数が違うときは、同じ割合で数えます（例：10問で2問なら、5問で1問）。
+  // 仕訳問題が足りない範囲ばかりのとき（仕訳以外で埋められないとき）だけ、上限を超えて出します。null にすると上限なし
+  journalMaxPerQuiz: 2,
 
   // 評価メッセージ：得点（100点満点）が min 以上になる最初の行が使われます。
   // min が 0 の行は必ず1つ残してください。
@@ -781,9 +809,12 @@ const CONFIG = {
   ],
 
   // バージョンと更新履歴（スタート画面の一番下に表示）。更新したら version と updated を変え、changelog の先頭に1行足す
-  version: "8.1",
-  updated: "2026-11-16",
+  version: "8.4",
+  updated: "2026-12-04",
   changelog: [
+    ["2026-12-04", "iPadでApple Pencilの手書き入力（スクリブル）で回答欄に書き込めないようにした（回答欄はテンキー・電卓・外付けキーボードで入力）。iPadでは出題画面を画面の横幅いっぱいまで広げる（Safariの表示を縮小していても左右が余らない）"],
+    ["2026-11-26", "下書き欄を拡大縮小できるようにした（2本指でつまむ・広げる、右下の「－」「＋」、PCは Ctrl＋ホイール。倍率を押すと100％に戻る。50〜300％、設定 scratchpad.zoomMin／zoomMax で変更できる）"],
+    ["2026-11-20", "仕訳問題が続きすぎないよう、1回（10問）に入る仕訳問題を2問までにした（超えた分は次回以降に回す。設定 journalMaxPerQuiz で変更できる）"],
     ["2026-11-16", "原価計算51問をすべて見直し：全問の解説を新しい型に、37問に図（時間軸・帯・区分）を追加、〇×の1問を「正誤＋理由」の形に。これで全250問の見直しが完了（〇×の別の言い方の解説も新しい型に統一）"],
     ["2026-11-16", "工業簿記52問をすべて見直し：20問を仕訳問題の形に（材料・賃金の差異、部門費の配賦、完成品の振替、パーシャル・プランなど）、〇×の2問を「正誤＋理由」の形に、全問の解説を新しい型に、45問に図を追加"],
     ["2026-11-16", "会計学69問をすべて見直し：14問を仕訳問題・大問の形に、〇×の6問を本試験と同じ「正誤＋理由」の形に、全問の解説を新しい型に、45問に図を追加"],
@@ -3845,10 +3876,15 @@ function checkConfig(raw) {
         enabled: !(c.scratchpad && c.scratchpad.enabled === false),
         wideInLandscape: !(c.scratchpad && c.scratchpad.wideInLandscape === false),
         landscapeMaxWidth: c.scratchpad && Number.isFinite(c.scratchpad.landscapeMaxWidth) && c.scratchpad.landscapeMaxWidth >= 600 ? c.scratchpad.landscapeMaxWidth : 1400,
+        touchFullWidth: !(c.scratchpad && c.scratchpad.touchFullWidth === false),
         wideMinWidth: c.scratchpad && Number.isFinite(c.scratchpad.wideMinWidth) && c.scratchpad.wideMinWidth >= 600 ? c.scratchpad.wideMinWidth : 900,
+        zoomMin: c.scratchpad && Number.isFinite(c.scratchpad.zoomMin) && c.scratchpad.zoomMin > 0 && c.scratchpad.zoomMin <= 1 ? c.scratchpad.zoomMin : 0.5,
+        zoomMax: c.scratchpad && Number.isFinite(c.scratchpad.zoomMax) && c.scratchpad.zoomMax >= 1 && c.scratchpad.zoomMax <= 10 ? c.scratchpad.zoomMax : 3,
+        zoomStep: c.scratchpad && Number.isFinite(c.scratchpad.zoomStep) && c.scratchpad.zoomStep > 1 && c.scratchpad.zoomStep <= 3 ? c.scratchpad.zoomStep : 1.25,
       },
       openToolsForCalc: c.openToolsForCalc !== false,
       theoryOxRate: typeof c.theoryOxRate === "number" && c.theoryOxRate >= 0 && c.theoryOxRate <= 1 ? c.theoryOxRate : 0.4,
+      journalMaxPerQuiz: c.journalMaxPerQuiz === null ? null : Number.isInteger(c.journalMaxPerQuiz) && c.journalMaxPerQuiz >= 0 ? c.journalMaxPerQuiz : 2,
       categoryColors: c.categoryColors && typeof c.categoryColors === "object" ? c.categoryColors : {},
       // 形の崩れたまとまりは使わない（calc・theory は計算問題・理論問題で使う名前なので不可）
       categoryGroups: (Array.isArray(c.categoryGroups) ? c.categoryGroups : []).filter((g) => g && typeof g.key === "string" && /^[a-z]+$/.test(g.key) &&
@@ -3856,6 +3892,7 @@ function checkConfig(raw) {
         .filter((g, i, a) => a.findIndex((x) => x.key === g.key) === i),
       autoComma: c.autoComma !== false,
       numpad: ["touch", "always", "off"].includes(c.numpad) ? c.numpad : "touch",
+      blockPencilHandwriting: c.blockPencilHandwriting !== false,
       numpadSide: c.numpadSide === "left" ? "left" : "right",
       version: isText(c.version) ? c.version : "",
       updated: isText(c.updated) ? c.updated : "",
@@ -4176,8 +4213,9 @@ function shuffle(array, rng) {
 //   ・山札にない新しい問題は、まだ配っていない部分のランダムな位置に差し込む（追加した問題も一巡の中で出る）
 //   ・なくなった問題は山札から取り除く
 //   ・山札の残りが足りないときは、残りを配ったうえで新しい山札を作り、今回配った問題以外から補う
-function dealFromDeck(deck, ids, n, rng) {
+function dealFromDeck(deck, ids, n, rng, limit) {
   const r = rng || Math.random;
+  const lim = okLimit(limit);
   const valid = new Set(ids);
   let order = deck && Array.isArray(deck.order) ? deck.order.filter((id) => valid.has(id)) : [];
   let pos = deck && Number.isInteger(deck.pos) ? deck.pos : 0;
@@ -4193,27 +4231,60 @@ function dealFromDeck(deck, ids, n, rng) {
     });
   }
   const size = Math.min(n, ids.length);
-  const out = order.slice(pos, pos + size);
+  const count = { n: 0 }; // 今回配った「上限つきの問題」（仕訳問題）の数
+  const w1 = walkLimited(order, pos, size, lim, count);
+  const out = w1.got;
+  // 上限で見送った問題は、残りの先頭に置いて次回に回す
+  order = order.slice(0, pos).concat(out, w1.skip, order.slice(w1.end));
   pos += out.length;
   if (out.length < size) {
-    const taken = new Set(out);
-    order = shuffle(ids.filter((id) => !taken.has(id)), r).concat(out); // 今回配った分は新しい山札の最後へ
-    pos = 0;
-    const more = order.slice(0, size - out.length);
-    out.push(...more);
+    // 山札の残りが足りない：新しい山札を作る（見送っていた問題を先頭に、今回配った分は最後へ）
+    const taken = new Set(out), waiting = new Set(w1.skip);
+    const fresh = w1.skip.concat(shuffle(ids.filter((id) => !taken.has(id) && !waiting.has(id)), r));
+    const need = size - out.length;
+    const w2 = walkLimited(fresh, 0, need, lim, count);
+    let more = w2.got, rest = w2.skip.concat(fresh.slice(w2.end));
+    if (more.length < need) { const extra = rest.slice(0, need - more.length); more = more.concat(extra); rest = rest.slice(extra.length); } // 仕訳以外で埋められないときだけ上限を超える
+    order = more.concat(rest, out);
     pos = more.length;
+    out.push(...more);
   }
   return { ids: out, deck: { order, pos } };
 }
 
-function pickQuestions(pool, n, excludeIds, rng) {
+// 上限つきの配り方の部品。limit：{ test: (id) => 上限の対象か, max: 上限の数 }（なければ上限なし）
+function okLimit(limit) {
+  return limit && typeof limit.test === "function" && Number.isInteger(limit.max) && limit.max >= 0 ? limit : null;
+}
+// arr の start から順に need 個を取る。上限に達した対象の問題は飛ばして skip に入れる。end は次に見る位置
+function walkLimited(arr, start, need, lim, count) {
+  const got = [], skip = [];
+  let i = start;
+  for (; i < arr.length && got.length < need; i++) {
+    const id = arr[i];
+    if (lim && lim.test(id)) { if (count.n >= lim.max) { skip.push(id); continue; } count.n++; }
+    got.push(id);
+  }
+  return { got, skip, end: i };
+}
+// 出題数 n に合わせた上限の数（quizSize 問あたり max 問を、同じ割合に直す）
+function scaledLimit(max, n, base) {
+  if (max === null || max === undefined) return null;
+  return Math.max(0, Math.round(max * n / (base > 0 ? base : n)));
+}
+
+function pickQuestions(pool, n, excludeIds, rng, limit) {
   const exclude = new Set(excludeIds || []);
   const size = Math.min(n, pool.length);
   const fresh = shuffle(pool.filter((q) => !exclude.has(q.id)), rng);
   const stale = shuffle(pool.filter((q) => exclude.has(q.id)), rng);
-  const picked = fresh.slice(0, size);
-  if (picked.length < size) picked.push(...stale.slice(0, size - picked.length));
-  return shuffle(picked, rng); // 出題順もランダムにする
+  const lim = okLimit(limit);
+  const all = fresh.concat(stale);
+  const byId = new Map(all.map((q) => [q.id, q]));
+  const w = walkLimited(all.map((q) => q.id), 0, size, lim, { n: 0 });
+  const ids = w.got;
+  if (ids.length < size) { const rest = w.skip.concat(all.slice(w.end).map((q) => q.id)); ids.push(...rest.slice(0, size - ids.length)); } // 仕訳以外で埋められないときだけ上限を超える
+  return shuffle(ids.map((id) => byId.get(id)), rng); // 出題順もランダムにする
 }
 
 // 1問ぶんの出題データを作る。order[表示位置] = 元の選択肢の番号（0始まり）
@@ -4958,7 +5029,9 @@ function createCalculator(options) {
   // 画面を横にしたとき、出題画面を横幅いっぱいまで広げる（CSSの #app.wide-scratch.on-quiz。on-quiz は出題画面の間だけ付ける）
   if (cfg.scratchpad.wideInLandscape) {
     app.classList.add("wide-scratch");
-    app.style.setProperty("--wide-max", cfg.scratchpad.landscapeMaxWidth + "px");
+    // タッチ端末（iPadなど）は上限なし（画面の横幅いっぱい）。PCは landscapeMaxWidth まで
+    const touchDevice = (navigator.maxTouchPoints || 0) > 0 || (!!window.matchMedia && window.matchMedia("(any-pointer: coarse)").matches);
+    app.style.setProperty("--wide-max", cfg.scratchpad.touchFullWidth && touchDevice ? "none" : cfg.scratchpad.landscapeMaxWidth + "px");
     // 横向き（幅600px以上）か、幅 wideMinWidth 以上なら広げる。回転・ウィンドウの大きさの変更にも追従する
     const wideMQ = window.matchMedia ? ["(min-width: 600px) and (orientation: landscape)", "(min-width: " + cfg.scratchpad.wideMinWidth + "px)"].map((q) => window.matchMedia(q)) : [];
     const applyWide = () => {
@@ -5644,8 +5717,11 @@ function createCalculator(options) {
   function buildScratch() {
     const strokes = [];
     let mode = "pen", cur = null, penSeen = false;
-    // 2本指で動かす（フリーボードのように）。view は「書いた内容を画面上でどれだけずらして見せているか」（CSSピクセル）
-    const view = { x: 0, y: 0 };
+    // 2本指で動かす・つまんで拡大縮小する（フリーボードのように）。
+    // view：書いた内容を画面上でどれだけずらし（x, y：CSSピクセル）、何倍で見せているか（s）。画面上の位置＝書いた位置×s＋ずらし量
+    const view = { x: 0, y: 0, s: 1 };
+    const zmin = cfg.scratchpad.zoomMin, zmax = cfg.scratchpad.zoomMax, zstep = cfg.scratchpad.zoomStep;
+    const clampZ = (z) => Math.min(zmax, Math.max(zmin, z));
     const touches = new Map(); // 画面に触れている指（pointerId → [x, y]）
     let pan = null;            // 2本指で動かしている最中の情報
     let panLock = false;       // 動かし終わって指が残っている間は、線を引かない
@@ -5669,10 +5745,25 @@ function createCalculator(options) {
     }
     // 画面の解像度とずらし量を、描画の座標変換にまとめて反映する（方眼も同じだけずらす）
     function applyView() {
-      g.setTransform(dpr, 0, 0, dpr, view.x * dpr, view.y * dpr);
+      g.setTransform(dpr * view.s, 0, 0, dpr * view.s, view.x * dpr, view.y * dpr);
       canvas.style.backgroundPosition = view.x + "px " + view.y + "px";
-      homeBtn.hidden = !view.x && !view.y;
+      canvas.style.backgroundSize = (24 * view.s) + "px " + (24 * view.s) + "px"; // 方眼も同じ倍率に
+      homeBtn.hidden = !view.x && !view.y && view.s === 1;
+      zoomLabel.textContent = Math.round(view.s * 100) + "%";
+      zoomOutBtn.disabled = view.s <= zmin + 1e-9;
+      zoomInBtn.disabled = view.s >= zmax - 1e-9;
     }
+    // 画面上の点（px, py：下書き欄の左上からのCSSピクセル）を動かさずに、倍率を z にする
+    function zoomAt(z, px, py) {
+      const nz = clampZ(z);
+      const cx = (px - view.x) / view.s, cy = (py - view.y) / view.s; // その点に書かれている位置
+      view.s = nz;
+      view.x = Math.round(px - cx * nz);
+      view.y = Math.round(py - cy * nz);
+      redraw();
+    }
+    const zoomBy = (f) => zoomAt(view.s * f, canvas.clientWidth / 2, canvas.clientHeight / 2); // ボタンは下書き欄の中央を基準に
+    const resetView = () => { view.x = 0; view.y = 0; view.s = 1; redraw(); };
     function redraw() {
       g.save();
       g.setTransform(1, 0, 0, 1, 0, 0);
@@ -5692,8 +5783,10 @@ function createCalculator(options) {
       redraw();
     }
     // 書いた内容の座標（ずらし量を差し引く）。線はこの座標で覚えるので、動かしても形は変わらない
-    const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left - view.x, e.clientY - r.top - view.y]; };
+    // 拡大縮小していても、線は「書いた内容の座標」で覚えるので、倍率を変えても形は変わらない
+    const at = (e) => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left - view.x) / view.s, (e.clientY - r.top - view.y) / view.s]; };
     const mid = () => { const [a, b] = [...touches.values()]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+    const gap = () => { const [a, b] = [...touches.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
 
     canvas.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "touch") {
@@ -5710,7 +5803,9 @@ function createCalculator(options) {
               redraw();
               paintTools();
             }
-            pan = { m: mid(), x: view.x, y: view.y };
+            const r = canvas.getBoundingClientRect(), m = mid();
+            // 動かし始めの、2本の指の中点に書かれている位置と指の間隔を覚えておく（つまむ・広げると、その位置を中心に拡大縮小）
+            pan = { cx: (m[0] - r.left - view.x) / view.s, cy: (m[1] - r.top - view.y) / view.s, d: gap(), s: view.s };
             panLock = true;
           }
           return;
@@ -5721,7 +5816,8 @@ function createCalculator(options) {
       if (e.button > 0 || cur) return;
       e.preventDefault();
       try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 未対応のブラウザでは無視 */ }
-      cur = { mode, w: mode === "eraser" ? 22 : (e.pointerType === "pen" ? 2.2 : 2.6), pts: [at(e)], id: e.pointerId, pen: e.pointerType === "pen", t0: performance.now() };
+      // 線の太さは、書いたときの画面上の太さがいつも同じになるよう、倍率で割って覚える（拡大して細かく書ける）
+      cur = { mode, w: (mode === "eraser" ? 22 : (e.pointerType === "pen" ? 2.2 : 2.6)) / view.s, pts: [at(e)], id: e.pointerId, pen: e.pointerType === "pen", t0: performance.now() };
       strokes.push(cur);
       drawDot(cur, cur.pts[0]);
       paintTools();
@@ -5730,9 +5826,17 @@ function createCalculator(options) {
       if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
       if (pan && touches.size >= 2) {
         e.preventDefault();
-        const m = mid();
-        view.x = Math.round(pan.x + m[0] - pan.m[0]);
-        view.y = Math.round(pan.y + m[1] - pan.m[1]);
+        const m = mid(), r = canvas.getBoundingClientRect();
+        // 指の間隔の変化が小さいうち（12px か、間隔の1割の大きい方まで）は倍率を変えない（2本指で動かすだけのときに倍率がぶれないように）。
+        // それを超えた分だけで倍率を決めるので、つまみ始めに倍率が急に飛ばない
+        const dg = gap() - pan.d, th = Math.max(12, pan.d * 0.1);
+        if (Math.abs(dg) > th) {
+          let z = pan.s * (pan.d + Math.sign(dg) * (Math.abs(dg) - th)) / pan.d;
+          if (Math.abs(z - 1) < 0.05) z = 1; // 100％の近くでは100％にそろえる（元の大きさに戻しやすく）
+          view.s = clampZ(z);
+        } else view.s = pan.s;
+        view.x = Math.round(m[0] - r.left - pan.cx * view.s);
+        view.y = Math.round(m[1] - r.top - pan.cy * view.s);
         redraw();
         return;
       }
@@ -5762,13 +5866,24 @@ function createCalculator(options) {
     canvas.addEventListener("dragstart", stopDefault);
     canvas.addEventListener("pointerup", end);
     canvas.addEventListener("pointercancel", end);
+    // PC：Ctrl（Macは⌘でも可）＋ホイール、またはトラックパッドのピンチで、マウスの位置を中心に拡大縮小（ふつうのホイールは画面のスクロールのまま）
+    canvas.addEventListener("wheel", (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      zoomAt(view.s * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
 
     const toolBtn = (label, aria, onclick) => h("button", { type: "button", class: "st", "aria-label": aria, onclick }, label);
     const penBtn = toolBtn("ペン", "ペン", () => { mode = "pen"; paintTools(); });
     const eraserBtn = toolBtn("消しゴム", "消しゴム", () => { mode = "eraser"; paintTools(); });
     const undoBtn = toolBtn("戻す", "1つ戻す", () => { if (cur) return; strokes.pop(); redraw(); paintTools(); });
     const clearBtn = toolBtn("全消去", "下書きを全部消す", () => { if (cur) return; strokes.length = 0; redraw(); paintTools(); });
-    const homeBtn = h("button", { type: "button", class: "scratch-home", hidden: true, onclick: () => { view.x = 0; view.y = 0; redraw(); } }, "元の位置へ");
+    const homeBtn = h("button", { type: "button", class: "scratch-home", hidden: true, onclick: resetView }, "元の位置へ");
+    const zoomOutBtn = h("button", { type: "button", "aria-label": "縮小", onclick: () => zoomBy(1 / zstep) }, "－");
+    const zoomLabel = h("button", { type: "button", class: "zl", "aria-label": "倍率（押すと100％・元の位置に戻す）", onclick: resetView }, "100%");
+    const zoomInBtn = h("button", { type: "button", "aria-label": "拡大", onclick: () => zoomBy(zstep) }, "＋");
+    const zoomBox = h("div", { class: "scratch-zoom", role: "group", "aria-label": "拡大縮小" }, zoomOutBtn, zoomLabel, zoomInBtn);
     function paintTools() {
       penBtn.setAttribute("aria-pressed", String(mode === "pen"));
       eraserBtn.setAttribute("aria-pressed", String(mode === "eraser"));
@@ -5778,8 +5893,8 @@ function createCalculator(options) {
 
     const panel = h("div", { class: "scratch", role: "group", "aria-label": "下書き", hidden: !state.scratchOpen },
       h("div", { class: "scratch-tools" }, penBtn, eraserBtn, undoBtn, clearBtn),
-      h("div", { class: "scratch-board" }, canvas, homeBtn),
-      h("p", { class: "scratch-hint" }, "指やペンで書けます。2本指でなぞると下書き欄を動かせます。下書き欄の外を触ると画面をスクロールできます。次の問題では白紙に戻ります。"));
+      h("div", { class: "scratch-board" }, canvas, homeBtn, zoomBox),
+      h("p", { class: "scratch-hint" }, "指やペンで書けます。2本指でなぞると動かせ、つまむ・広げると縮小・拡大できます（右下の「－」「＋」でも。倍率を押すと元に戻ります）。下書き欄の外を触ると画面をスクロールできます。次の問題では白紙に戻ります。"));
 
     const toggle = h("button", { type: "button", class: "scratch-toggle", "aria-expanded": String(state.scratchOpen) });
     function paintToggle() {
@@ -5797,7 +5912,7 @@ function createCalculator(options) {
     });
     paintToggle();
     paintTools();
-    activeScratch = { fit, redraw, strokes };
+    activeScratch = { fit, redraw, strokes, view };
     return { toggle, panel };
   }
   // 画面サイズの変更・ライト/ダークの切り替えで、表示中の下書き欄を描き直す（登録は1回だけ）
@@ -5891,6 +6006,9 @@ function createCalculator(options) {
   const KINDS = { calc: { label: "計算問題", test: (q) => isWritten(q) }, theory: { label: "理論問題", test: (q) => !isWritten(q) } };
   cfg.categoryGroups.forEach((g) => { KINDS[g.key] = { label: g.label, test: (q) => g.categories.includes(q.category), group: true }; });
   const kindPool = (kind) => pool.filter(KINDS[kind].test);
+  // 仕訳問題の上限（CONFIG.journalMaxPerQuiz を出題数 n に合わせた数）。上限なしなら null
+  const journalIds = new Set(pool.filter((q) => q.journal).map((q) => q.id));
+  const journalLimit = (n) => { const max = scaledLimit(cfg.journalMaxPerQuiz, n, cfg.quizSize); return max === null ? null : { test: (id) => journalIds.has(id), max }; };
 
   // topic を渡すと論点別（その論点から cfg.topicQuizSize 問）、渡さないと通常の出題（山札から cfg.quizSize 問）
   // kind（"calc"／"theory"）を渡すと、計算問題だけ・理論問題だけの山札から cfg.quizSize 問
@@ -5905,7 +6023,7 @@ function createCalculator(options) {
     if (k) {
       const kp = kindPool(k);
       if (kp.length === 0) return;
-      const r = dealFromDeck(loadDeck(k), kp.map((q) => q.id), cfg.quizSize, Math.random);
+      const r = dealFromDeck(loadDeck(k), kp.map((q) => q.id), cfg.quizSize, Math.random, journalLimit(cfg.quizSize));
       saveDeck(r.deck, k);
       const byId = new Map(kp.map((q) => [q.id, q]));
       picked = shuffle(r.ids.map((id) => byId.get(id)), Math.random);
@@ -5913,12 +6031,12 @@ function createCalculator(options) {
       const tp = topicPool(t);
       if (tp.length === 0) return;
       const tprev = loadJSON(TOPIC_PREV_KEY) || {};
-      picked = pickQuestions(tp, cfg.topicQuizSize, Array.isArray(tprev[t]) ? tprev[t] : [], Math.random);
+      picked = pickQuestions(tp, cfg.topicQuizSize, Array.isArray(tprev[t]) ? tprev[t] : [], Math.random, journalLimit(cfg.topicQuizSize));
       tprev[t] = picked.map((q) => q.id);
       saveJSON(TOPIC_PREV_KEY, tprev);
     } else {
       if (pool.length === 0) return;
-      const r = dealFromDeck(loadDeck(), pool.map((q) => q.id), cfg.quizSize, Math.random);
+      const r = dealFromDeck(loadDeck(), pool.map((q) => q.id), cfg.quizSize, Math.random, journalLimit(cfg.quizSize));
       saveDeck(r.deck);
       const byId = new Map(pool.map((q) => [q.id, q]));
       picked = shuffle(r.ids.map((id) => byId.get(id)), Math.random);
@@ -6046,6 +6164,19 @@ function createCalculator(options) {
       inp.addEventListener("keydown", (e) => {
         if (e.key === "Enter") { e.preventDefault(); if (!view.action.disabled) onAction(); }
       });
+      // Apple Pencil の手書き入力（スクリブル）は、書き込める入力欄にしか働かない。そこで画面内テンキーを使う端末では、
+      // 回答欄を読み取り専用（data-pen-lock）にしておく。テンキー・電卓は value を直接書き換えるので、読み取り専用でも入力できる。
+      // 外付けキーボードのキーが押されたときだけ書き込めるようにし、ペン・指で触る・欄を離れると、また読み取り専用に戻す。
+      if (useNumpad && cfg.blockPencilHandwriting) {
+        const lock = () => { if (!state.answered) { inp.readOnly = true; inp.dataset.penLock = "1"; } };
+        lock();
+        inp.addEventListener("keydown", (e) => {
+          if (!inp.dataset.penLock || state.answered || e.ctrlKey || e.metaKey || e.altKey) return;
+          if (e.key.length === 1 || e.key === "Backspace" || e.key === "Delete") { inp.readOnly = false; delete inp.dataset.penLock; }
+        }, true);
+        inp.addEventListener("pointerdown", lock);
+        inp.addEventListener("blur", lock);
+      }
       return inp;
     };
     // 仕訳の入力欄：仕訳ごとに「借方」「貸方」の行（勘定科目の選択＋金額）。行数は正解の行数より1行多く（最低2行、最大5行）
