@@ -1,0 +1,3128 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fbfaf5">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e3a2f">
+<title>簿記1級 取引の読み解きテスト</title>
+<script>
+  // ライト/ダークの手動選択を、CSSより先に反映させる（ちらつき防止）。画面側で JSON として保存している
+  try {
+    var __t = JSON.parse(localStorage.getItem("boki1_riron_theme"));
+    if (__t === "light" || __t === "dark") document.documentElement.setAttribute("data-theme", __t);
+  } catch (e) {}
+</script>
+<!--
+  日商簿記1級 取引の読み解きテスト（riron.html）
+  ・計算問題のアプリ（index.html）とは別のツールです。取引文を読んで「実際に何が起きているか」を読み解き、
+    それが勘定連絡図のどこを流れるか、なぜそうなるか、何が動くかを、段を追って答えます。
+  ・すべてClaudeが新規に作問した問題です（過去問の転載はありません）。
+  ・ファイルの中は3つのブロックに分かれています。
+      1) id="riron-data"：設定（CONFIG）・勘定連絡図（DIAGRAMS）・問題（QUESTIONS）。問題の追加・修正はここだけで済みます
+      2) id="riron-core"：画面に関係しない処理（問題の検査・山札・採点・記録の集計）。check_riron.js からも読み込みます
+      3) id="riron-ui"：画面
+  ・詳しい手順は「riron_手順書.md」を見てください。
+-->
+<style>
+  /* 配色はここだけで変えられます（ライト＝教科書・ノート風、ダーク＝黒板風） */
+  :root {
+    --bg: #fbfaf5; --card: #fffefa; --text: #1d2233; --muted: #63677a; --rule: #d9d6cc; --line: #e6e2d6;
+    --primary: #1f3a68; --primary-text: #ffffff; --primary-bg: #e9eef7; --primary-ink: #1f3a68; --mark: #c23b22;
+    --correct: #1f3a68; --correct-bg: #eef2f9; --wrong: #c23b22; --wrong-bg: #fcefeb;
+    --box: #fffefa; --box-line: #1d2233; --route: rgba(29, 34, 51, 0.3); --done: #9aa0ad; --warn: #a8640a;
+    --frame: #fbfaf5; --opt-line: 1px solid var(--rule);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1e3a2f; --card: #22433a; --text: #f1eee4; --muted: #b9c4b8; --rule: #3f6355; --line: rgba(241, 238, 228, 0.10);
+      --primary: #f3d65a; --primary-text: #1e3a2f; --primary-bg: #33533f; --primary-ink: #f3d65a; --mark: #f3d65a;
+      --correct: #9fe0b5; --correct-bg: #2b5141; --wrong: #ff9a8a; --wrong-bg: #4a3a33;
+      --box: #22433a; --box-line: #e8e5da; --route: rgba(241, 238, 228, 0.25); --done: #9fb0a5; --warn: #f3c46a;
+      --frame: #6b4b2f; --opt-line: 1.5px dashed #6f8f80;
+    }
+  }
+  :root[data-theme="dark"] {
+      --bg: #1e3a2f; --card: #22433a; --text: #f1eee4; --muted: #b9c4b8; --rule: #3f6355; --line: rgba(241, 238, 228, 0.10);
+      --primary: #f3d65a; --primary-text: #1e3a2f; --primary-bg: #33533f; --primary-ink: #f3d65a; --mark: #f3d65a;
+      --correct: #9fe0b5; --correct-bg: #2b5141; --wrong: #ff9a8a; --wrong-bg: #4a3a33;
+      --box: #22433a; --box-line: #e8e5da; --route: rgba(241, 238, 228, 0.25); --done: #9fb0a5; --warn: #f3c46a;
+      --frame: #6b4b2f; --opt-line: 1.5px dashed #6f8f80;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Noto Sans JP", Meiryo, sans-serif;
+    font-size: 16px; line-height: 1.7; -webkit-tap-highlight-color: transparent;
+    border-top: 6px solid var(--frame);
+  }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+  #app { max-width: 780px; margin: 0 auto; padding: 16px 16px 48px; min-height: calc(100dvh - 6px); }
+  h1 { font-size: 1.35rem; line-height: 1.4; margin: 8px 0 4px; }
+  .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--rule); border-radius: 6px; padding: 16px; margin: 12px 0; }
+  .btn {
+    display: block; width: 100%; min-height: 52px; padding: 10px 14px; margin: 8px 0;
+    border: 1px solid var(--rule); border-radius: 6px; background: var(--card); cursor: pointer;
+    font-weight: 700; text-align: center; touch-action: manipulation;
+  }
+  .btn.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .muted { color: var(--muted); }
+  .small { font-size: 0.85rem; }
+  .head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .home-btn { min-height: 34px; padding: 2px 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--card); cursor: pointer; font-size: 0.85rem; }
+  .tag { margin-left: auto; font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 3px; color: #fff; }
+  .bar { display: grid; gap: 3px; margin: 6px 0 12px; }
+  .bar i { height: 6px; background: var(--rule); border-radius: 1px; }
+  .bar i.ok { background: var(--correct); } .bar i.ng { background: var(--wrong); } .bar i.part { background: #d9a03a; } .bar i.cur { background: var(--primary); }
+  .kind { font-size: 0.8rem; font-weight: 700; color: var(--primary-ink); margin: 0 0 4px; }
+  .scene { font-size: 1.05rem; margin: 0 0 6px; white-space: pre-wrap; }
+  /* 段（読み解き・流れ・理由・影響） */
+  .step { border-top: 1px dashed var(--rule); margin-top: 14px; padding-top: 10px; }
+  .step-h { display: flex; gap: 8px; align-items: baseline; }
+  .role { flex: none; font-size: 0.72rem; font-weight: 700; padding: 1px 6px; border-radius: 3px; border: 1px solid var(--primary); color: var(--primary-ink); }
+  .step-text { font-weight: 700; margin: 0 0 4px; white-space: pre-wrap; }
+  .ask { font-weight: 700; margin: 0 0 6px; }
+  .step.done .ask { font-weight: 400; color: var(--muted); }
+  .opts { display: grid; gap: 8px; margin: 8px 0; }
+  .opt {
+    text-align: left; min-height: 48px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 6px;
+    background: var(--card); cursor: pointer; line-height: 1.55; touch-action: manipulation;
+  }
+  .opt.sel { border-color: var(--primary); background: var(--primary-bg); }
+  .opt.right { border-color: var(--correct); background: var(--correct-bg); }
+  .opt.wrong { border-color: var(--wrong); background: var(--wrong-bg); }
+  .opt:disabled { cursor: default; color: inherit; }
+  .step.done .opt:not(.right):not(.wrong) { display: none; } /* 答え終わった段は、選んだものと正解だけ残す */
+  .step.old .ask, .step.old .note { display: none; } /* 2段以上前の段は、さらに短く（取引文・結果だけ） */
+  .step.old { padding-top: 6px; margin-top: 8px; }
+  .step.old .verdict { margin: 0; font-size: 0.9rem; }
+  .verdict { font-weight: 700; margin: 6px 0 2px; }
+  .verdict.ok { color: var(--correct); } .verdict.ng { color: var(--wrong); }
+  .note { font-size: 0.92rem; background: var(--bg); border: 1px solid var(--rule); border-radius: 4px; padding: 6px 10px; margin: 6px 0; white-space: pre-wrap; }
+  /* 勘定連絡図 */
+  .flow-wrap { margin: 10px 0 4px; position: sticky; top: 0; z-index: 2; background: var(--card); padding: 4px 0; }
+  svg.flow { width: 100%; max-width: 560px; display: block; margin: 0 auto; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  svg.flow .route { stroke: var(--route); stroke-width: 1.4; fill: none; stroke-dasharray: 4 3; }
+  svg.flow .box rect { fill: var(--box); stroke: var(--box-line); stroke-width: 1.2; }
+  svg.flow .box text { fill: var(--text); font-size: 12px; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  svg.flow .box.tap { cursor: pointer; }
+  svg.flow .dlabel { fill: var(--muted); font-size: 11px; font-weight: 700; }
+  svg.flow .box.tap rect { stroke: var(--primary); stroke-opacity: 0.55; }
+  svg.flow .box.from rect { stroke: var(--primary); stroke-opacity: 1; stroke-width: 2.6; fill: var(--primary-bg); }
+  svg.flow .arrow { stroke: var(--primary); stroke-width: 3; fill: none; }
+  svg.flow .arrow.done { stroke: var(--done); stroke-width: 2; }
+  svg.flow .arrow.ok { stroke: var(--correct); }
+  svg.flow .arrow.ng { stroke: var(--wrong); stroke-dasharray: 5 4; }
+  svg.flow .arrow.ans { stroke: var(--correct); stroke-dasharray: 2 3; }
+  .flow-help { font-size: 0.85rem; color: var(--muted); text-align: center; margin: 2px 0; min-height: 1.4em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 4px 0; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; padding: 2px 4px 2px 10px; border: 1px solid var(--primary); border-radius: 17px; background: var(--primary-bg); font-size: 0.85rem; font-weight: 700; }
+  .chip button { min-width: 30px; min-height: 30px; border: 0; background: transparent; cursor: pointer; font-size: 1rem; color: var(--primary-ink); }
+  .chip.ok { border-color: var(--correct); background: var(--correct-bg); } .chip.ng { border-color: var(--wrong); background: var(--wrong-bg); } .chip.miss { border-style: dashed; border-color: var(--correct); background: transparent; }
+  /* 影響判定 */
+  .imp { display: grid; gap: 8px; margin: 8px 0; }
+  .imp-row { display: grid; grid-template-columns: minmax(7em, 1fr) 3fr; gap: 8px; align-items: center; }
+  .imp-name { font-weight: 700; font-size: 0.95rem; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .seg button { min-height: 44px; border: 1px solid var(--rule); border-radius: 4px; background: var(--card); cursor: pointer; font-size: 0.9rem; touch-action: manipulation; }
+  .seg button.sel { border-color: var(--primary); background: var(--primary-bg); font-weight: 700; }
+  .seg button.right { border-color: var(--correct); background: var(--correct-bg); font-weight: 700; }
+  .seg button.wrong { border-color: var(--wrong); background: var(--wrong-bg); }
+  .seg button:disabled { cursor: default; }
+  @media (max-width: 420px) { .imp-row { grid-template-columns: 1fr; gap: 2px; } }
+  /* 解説 */
+  .ex { margin-top: 16px; border-top: 2px solid var(--rule); padding-top: 8px; }
+  .ex .sec { margin: 8px 0; }
+  .ex .sec-h { font-weight: 700; color: var(--primary-ink); }
+  .ex details { border: 1px solid var(--rule); border-radius: 4px; padding: 4px 10px; margin: 6px 0; background: var(--card); }
+  .ex summary { cursor: pointer; font-weight: 700; color: var(--primary-ink); }
+  .ex p { margin: 4px 0; white-space: pre-wrap; }
+  .ex .key { background: var(--primary-bg); border-left: 4px solid var(--primary); padding: 4px 8px; border-radius: 2px; }
+  .ex .unconfirmed { color: var(--muted); font-size: 0.85rem; }
+  .next { position: sticky; bottom: 0; background: linear-gradient(transparent, var(--bg) 30%); padding-top: 10px; z-index: 3; }
+  /* 結果・弱点 */
+  table.res { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+  table.res th, table.res td { border-bottom: 1px solid var(--rule); padding: 6px 4px; text-align: left; vertical-align: top; }
+  table.res td.n { text-align: center; }
+  .mk-ok { color: var(--correct); font-weight: 700; } .mk-ng { color: var(--wrong); font-weight: 700; }
+  .warn { font-size: 0.85rem; font-weight: 700; color: var(--warn); }
+  .seg3 { display: inline-flex; gap: 4px; } .seg3 button { min-height: 32px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 4px; background: var(--card); cursor: pointer; font-size: 0.85rem; }
+  .seg3 button.sel { border-color: var(--primary); background: var(--primary-bg); font-weight: 700; }
+  .err { background: var(--wrong-bg); border: 1px solid var(--wrong); border-radius: 6px; padding: 12px; }
+  /* ===== 見た目（教科書・ノート風／黒板風）===== */
+  .head { border-bottom: 3px double var(--text); padding-bottom: 6px; }
+  .tag { background: transparent; color: var(--text); border: 1px solid var(--text); border-left: 6px solid var(--cat, var(--text)); border-radius: 0; }
+  .card { border-radius: 0; }
+  .scene, .ask, .step-text, .opt, .ex p, .note {
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "YuMincho", "Noto Serif CJK JP", "Noto Serif JP", serif;
+    font-weight: 500;
+  }
+  .ask, .step-text { font-weight: 700; }
+  .scene { font-size: 1.08rem; line-height: 1.95; background: repeating-linear-gradient(transparent 0 calc(1.95em - 1px), var(--line) calc(1.95em - 1px) 1.95em); }
+  .role { border: 0; padding: 0; font-size: 0.8rem; color: var(--mark); }
+  .role::before { content: "【"; } .role::after { content: "】"; }
+  .step { border-top: 1px solid var(--rule); }
+  .opt { border: 0; border-bottom: var(--opt-line); border-radius: 0; background: transparent; padding-left: 4px; }
+  .opt.sel { background: transparent; border-bottom: 2px solid var(--primary); }
+  .opt.right { background: transparent; border-bottom: 2px solid var(--mark); }
+  .opt.right::after { content: "　◎"; color: var(--mark); font-weight: 700; }
+  .opt.wrong { background: var(--wrong-bg); border-bottom: 2px solid var(--wrong); }
+  .opt.wrong::after { content: "　×"; color: var(--wrong); font-weight: 700; }
+  .verdict.ok { color: var(--mark); }
+  .flow-wrap { background: var(--card); }
+  svg.flow .box rect { stroke-width: 1.2; }
+  svg.flow .arrow { stroke: var(--mark); stroke-linecap: round; }
+  svg.flow .box.from rect { stroke: var(--mark); }
+  .chip { border-radius: 0; background: transparent; border-color: var(--mark); }
+  .btn, .home-btn, .seg button, .seg3 button, .ex details, .note { border-radius: 0; }
+  .btn.primary { background: var(--primary); color: var(--primary-text); border-color: var(--primary); }
+  .bar i { height: 3px; } .bar i.cur { background: var(--mark); }
+  .ex .key { border-left-color: var(--mark); background: transparent; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script id="riron-data">
+// ============================================================================
+// 1) 設定・勘定連絡図・問題（ここだけ編集すれば、問題の追加・修正ができます）
+// ============================================================================
+const CONFIG = {
+  version: "0.4",
+  updated: "2026-12-06",
+  appTitle: "簿記1級 取引の読み解きテスト",
+  quizSize: 10, // 1回に出す問題数（範囲の問題がこれより少ないときは、ある分だけ）
+  // トップ画面の出題範囲のボタン。categories を省くと全部から
+  groups: [
+    { key: "all", label: "全部から" },
+    { key: "shokai", label: "商業簿記・会計学だけ", categories: ["商業簿記", "会計学"] },
+    { key: "kogen", label: "工業簿記・原価計算だけ", categories: ["工業簿記", "原価計算"] },
+  ],
+  categoryColors: { 商業簿記: "#2f6f9f", 会計学: "#7a4fa3", 工業簿記: "#b8590e", 原価計算: "#2f7d55" },
+  // 段の種類（役割）。記録は役割ごとに数える。順番は、トップ画面・結果画面の表の列の順
+  roles: ["読み解き", "流れ", "処理", "理由", "影響"],
+  impactChoices: ["増える", "減る", "変わらない"], // 影響判定の3つの選択肢
+  changelog: [
+    ["2026-12-06", "v0.4：見た目を計算ツールと分ける（ライト＝教科書・ノート風：明朝・罫線・紺と朱、ダーク＝黒板風：深緑とチョーク色）"],
+    ["2026-12-06", "v0.3：問題を4区分に満遍なく追加（工業簿記16・原価計算15・商業簿記15・会計学15、計61問）。勘定連絡図を9枚追加（材料・賃金・部門別・個別原価の仕損・工程別・標準原価・本社工場・減損・直接原価計算）"],
+    ["2026-12-05", "v0.2：出題を「取引の読み解き」型に作り直し（取引文は実態で書く、1問を段に分けて読み解き→流れ→理由・影響の順に答える、時系列で勘定連絡図を完成させる問題）"],
+    ["2026-12-05", "v0.1：見本8問で作成"],
+  ],
+};
+
+// 勘定連絡図の形。boxes：勘定の箱（x, y は左上）。label を省くと id をそのまま表示。boxW・boxH は箱の大きさ（図の中で共通）
+// routes：「流れ得る道」。問題で showRoutes: true にしたときだけ背景に点線で出す（ふだんは出さない＝自分で道を考える）
+// labels（任意）：図の中に書く見出し [{ x, y, text }]（例：本社と工場の帳簿を分けて描くとき）
+const DIAGRAMS = {
+  kihon: {
+    title: "基本の勘定連絡図（実際原価計算・製造間接費は予定配賦）",
+    w: 360, h: 236, boxW: 96, boxH: 34,
+    boxes: [
+      { id: "材料", x: 4, y: 8 },
+      { id: "賃金", x: 4, y: 74 },
+      { id: "経費", x: 4, y: 140 },
+      { id: "仕掛品", x: 132, y: 41 },
+      { id: "製造間接費", x: 132, y: 160 },
+      { id: "製品", x: 260, y: 8 },
+      { id: "売上原価", x: 260, y: 104 },
+      { id: "製造間接費配賦差異", label: "配賦差異", x: 260, y: 194 },
+    ],
+    routes: [
+      ["材料", "仕掛品"], ["材料", "製造間接費"], ["賃金", "仕掛品"], ["賃金", "製造間接費"], ["経費", "仕掛品"], ["経費", "製造間接費"],
+      ["製造間接費", "仕掛品"], ["仕掛品", "製品"], ["製品", "売上原価"], ["製造間接費", "製造間接費配賦差異"], ["製造間接費配賦差異", "売上原価"],
+    ],
+  },
+  zairyo: {
+    title: "材料の購入と消費（予定価格で受け入れる場合）",
+    w: 360, h: 176, boxW: 100, boxH: 34,
+    boxes: [
+      { id: "買掛金", x: 4, y: 70 },
+      { id: "材料", x: 130, y: 20 },
+      { id: "材料受入価格差異", label: "受入価格差異", x: 130, y: 132 },
+      { id: "仕掛品", x: 256, y: 4 },
+      { id: "製造間接費", x: 256, y: 76 },
+    ],
+    routes: [["買掛金", "材料"], ["買掛金", "材料受入価格差異"], ["材料", "仕掛品"], ["材料", "製造間接費"]],
+  },
+  month: {
+    title: "工場の1か月（実際原価計算・製造間接費は予定配賦）",
+    w: 360, h: 232, boxW: 80, boxH: 34,
+    boxes: [
+      { id: "買掛金", x: 2, y: 8 },
+      { id: "材料", x: 94, y: 8 },
+      { id: "賃金", x: 94, y: 74 },
+      { id: "経費", x: 94, y: 140 },
+      { id: "仕掛品", x: 186, y: 41 },
+      { id: "製造間接費", x: 186, y: 160 },
+      { id: "製品", x: 278, y: 8 },
+      { id: "売上原価", x: 278, y: 100 },
+      { id: "製造間接費配賦差異", label: "配賦差異", x: 278, y: 192 },
+    ],
+    routes: [
+      ["買掛金", "材料"], ["材料", "仕掛品"], ["材料", "製造間接費"], ["賃金", "仕掛品"], ["賃金", "製造間接費"], ["経費", "仕掛品"], ["経費", "製造間接費"],
+      ["製造間接費", "仕掛品"], ["仕掛品", "製品"], ["製品", "売上原価"], ["製造間接費", "製造間接費配賦差異"], ["製造間接費配賦差異", "売上原価"],
+    ],
+  },
+  zairyo2: {
+    title: "材料の消費（予定価格で消費する場合）",
+    w: 360,
+    h: 150,
+    boxW: 100,
+    boxH: 34,
+    boxes: [
+      { id: "買掛金", x: 4, y: 58 },
+      { id: "材料", x: 130, y: 58 },
+      { id: "仕掛品", x: 256, y: 10 },
+      { id: "材料消費価格差異", label: "消費価格差異", x: 256, y: 106 },
+    ],
+    routes: [["買掛金", "材料"], ["材料", "仕掛品"], ["材料", "材料消費価格差異"], ["材料消費価格差異", "材料"]],
+  },
+  chingin: {
+    title: "賃金の支払と消費（予定賃率）",
+    w: 360,
+    h: 214,
+    boxW: 96,
+    boxH: 34,
+    boxes: [
+      { id: "現金", label: "現金・預り金", x: 4, y: 90 },
+      { id: "賃金", x: 132, y: 90 },
+      { id: "仕掛品", x: 260, y: 8 },
+      { id: "製造間接費", x: 260, y: 90 },
+      { id: "賃率差異", x: 260, y: 172 },
+    ],
+    routes: [["現金", "賃金"], ["賃金", "仕掛品"], ["賃金", "製造間接費"], ["賃金", "賃率差異"], ["賃率差異", "賃金"]],
+  },
+  bumon: {
+    title: "部門別計算（補助部門費の配賦と製造部門費の予定配賦）",
+    w: 360,
+    h: 222,
+    boxW: 96,
+    boxH: 34,
+    boxes: [
+      { id: "動力部費", x: 4, y: 8 },
+      { id: "製造間接費", x: 4, y: 150 },
+      { id: "切削部費", x: 132, y: 40 },
+      { id: "組立部費", x: 132, y: 140 },
+      { id: "仕掛品", x: 260, y: 90 },
+      { id: "部門費配賦差異", label: "配賦差異", x: 260, y: 180 },
+    ],
+    routes: [["製造間接費", "動力部費"], ["製造間接費", "切削部費"], ["製造間接費", "組立部費"], ["動力部費", "切削部費"], ["動力部費", "組立部費"], ["切削部費", "仕掛品"], ["組立部費", "仕掛品"], ["切削部費", "部門費配賦差異"], ["部門費配賦差異", "切削部費"]],
+  },
+  kobetsu: {
+    title: "個別原価計算の仕損（補修指図書）",
+    w: 360,
+    h: 170,
+    boxW: 100,
+    boxH: 34,
+    boxes: [
+      { id: "補修指図書", label: "補修指図書#11-1", x: 4, y: 24 },
+      { id: "仕損費", x: 130, y: 24 },
+      { id: "元の指図書", label: "指図書#11", x: 256, y: 24 },
+      { id: "製造間接費", x: 130, y: 120 },
+    ],
+    labels: [
+      { x: 4, y: 12, text: "※補修指図書・指図書#11は、どちらも仕掛品の中の指図書" },
+    ],
+    routes: [["補修指図書", "仕損費"], ["仕損費", "元の指図書"], ["仕損費", "製造間接費"], ["製造間接費", "元の指図書"]],
+  },
+  kotei: {
+    title: "工程別総合原価計算（半製品がある場合）",
+    w: 360,
+    h: 200,
+    boxW: 80,
+    boxH: 34,
+    boxes: [
+      { id: "第1工程仕掛品", label: "第1工程", x: 2, y: 60 },
+      { id: "半製品", x: 94, y: 6 },
+      { id: "第2工程仕掛品", label: "第2工程", x: 186, y: 60 },
+      { id: "製品", x: 278, y: 60 },
+      { id: "売上原価", x: 186, y: 156 },
+    ],
+    routes: [["第1工程仕掛品", "半製品"], ["第1工程仕掛品", "第2工程仕掛品"], ["半製品", "第2工程仕掛品"], ["半製品", "売上原価"], ["第2工程仕掛品", "製品"], ["製品", "売上原価"]],
+  },
+  hyojun: {
+    title: "標準原価計算の材料（シングル・プランとパーシャル・プラン）",
+    w: 360,
+    h: 170,
+    boxW: 80,
+    boxH: 34,
+    boxes: [
+      { id: "買掛金", x: 2, y: 30 },
+      { id: "材料", x: 94, y: 30 },
+      { id: "仕掛品", x: 186, y: 30 },
+      { id: "製品", x: 278, y: 30 },
+      { id: "材料価格差異", label: "価格差異", x: 94, y: 126 },
+      { id: "材料数量差異", label: "数量差異", x: 230, y: 126 },
+    ],
+    routes: [["買掛金", "材料"], ["材料", "仕掛品"], ["仕掛品", "製品"], ["材料", "材料価格差異"], ["材料", "材料数量差異"], ["仕掛品", "材料価格差異"], ["仕掛品", "材料数量差異"]],
+  },
+  honsha: {
+    title: "本社と工場の帳簿（工場会計の独立）",
+    w: 360,
+    h: 170,
+    boxW: 120,
+    boxH: 34,
+    boxes: [
+      { id: "買掛金", x: 20, y: 30 },
+      { id: "工場", label: "工場（勘定）", x: 220, y: 30 },
+      { id: "本社", label: "本社（勘定）", x: 20, y: 120 },
+      { id: "材料", x: 220, y: 120 },
+    ],
+    labels: [
+      { x: 4, y: 18, text: "本社の帳簿" },
+      { x: 4, y: 108, text: "工場の帳簿" },
+    ],
+    routes: [["買掛金", "工場"], ["本社", "材料"]],
+  },
+  genmo: {
+    title: "材料の棚卸減耗",
+    w: 360,
+    h: 150,
+    boxW: 104,
+    boxH: 34,
+    boxes: [
+      { id: "材料", x: 4, y: 58 },
+      { id: "製造間接費", x: 128, y: 14 },
+      { id: "棚卸減耗損", label: "減耗損（非原価）", x: 128, y: 104 },
+      { id: "仕掛品", x: 252, y: 14 },
+    ],
+    routes: [["材料", "製造間接費"], ["材料", "棚卸減耗損"], ["材料", "仕掛品"], ["製造間接費", "仕掛品"]],
+  },
+  chokusetsu: {
+    title: "直接原価計算（固定製造原価の行き先）",
+    w: 360,
+    h: 180,
+    boxW: 80,
+    boxH: 34,
+    boxes: [
+      { id: "変動製造原価", x: 2, y: 20 },
+      { id: "固定製造原価", x: 2, y: 130 },
+      { id: "仕掛品", x: 94, y: 20 },
+      { id: "製品", x: 186, y: 20 },
+      { id: "売上原価", x: 278, y: 20 },
+      { id: "損益", label: "損益", x: 278, y: 130 },
+    ],
+    routes: [["変動製造原価", "仕掛品"], ["固定製造原価", "仕掛品"], ["固定製造原価", "損益"], ["仕掛品", "製品"], ["製品", "売上原価"], ["売上原価", "損益"]],
+  },
+};
+
+// 問題。1問＝場面（scene）＋段（steps）。段を上から順に答える。
+// 共通：id（重複不可。工原は K、商会は S で始める）・category・topic（論点）・scene（場面の文）・steps・explanation（【結論】で始める）
+//   diagram：勘定連絡図を使うとき（DIAGRAMS の名前）。showRoutes: true で「流れ得る道」を点線で出す（既定は出さない）
+// 段（steps の要素）：role（CONFIG.roles のどれか）・ask（問い）・text（任意：時系列の問題で、その段の取引の文）・note（任意：答えた後に出す一言・仕訳）
+//   kind: "choice"  options・answer（1始まり。画面では選択肢の並びを毎回入れ替えるので、データ上は1番でよい）
+//   kind: "flow"    flows: [{ from, to }]（矢印。何本でも。from＝貸方の勘定、to＝借方の勘定）。答えた矢印は、次の段以降も図に残る
+//   kind: "impact"  rows（項目）・answer（rows と同じ順に CONFIG.impactChoices のどれか）
+// 取引文（scene・text）は、なるべく会計の言葉を使わず「実際に何が起きたか」で書く（例：「間接工」ではなく「機械の修理を担当する工員」）。
+// explanation の見出し：【結論】【なぜ】【つまずき】【実務】【根拠】。「ひとことで：」の行は強調。項番号を原文で確認できていないときは「（項番号は未確認）」
+const QUESTIONS = [
+  {
+    id: "K101", category: "工業簿記", topic: "労務費（直接・間接の区別）", diagram: "kihon",
+    scene: "工場に、機械の修理を担当する工員がいる。今月は、製品Xの専用ラインの修理に20時間、工場全体の設備点検に30時間を使った。この工員の今月分の賃金（消費額）を計上する。",
+    steps: [
+      {
+        role: "読み解き", kind: "choice", ask: "製品Xの専用ラインの修理に使った20時間分は、どう扱いますか。",
+        options: [
+          "製品Xそのものを加工したわけではないので、ほかの30時間分と同じく間接労務費になる",
+          "製品Xのためだけの作業なので、その20時間分は製品Xの直接労務費になる",
+          "製品Xのラインの設備の価値を高める作業なので、20時間分は機械装置（資産）に加える",
+          "修理は毎月決まって行う作業ではないので、20時間分は原価にしない（非原価項目）",
+        ],
+        answer: 1,
+        note: "修理工は、製品そのものには手を加えない間接工です。担当したラインが製品X専用でも、製品Xを加工したわけではありません。",
+      },
+      { role: "流れ", kind: "flow", ask: "この工員の賃金（50時間分）は、どの勘定からどの勘定へ流れますか。", flows: [{ from: "賃金", to: "製造間接費" }] },
+      {
+        role: "理由", kind: "choice", ask: "直接工（製品を加工する工員）でも、材料が届かず手が空いた「手待ち」の時間の賃金は、製造間接費に流れます。なぜですか。",
+        options: [
+          "その時間は特定の製品を加工していないので、どの製品の原価かをたどれないから",
+          "手待ちは工員の不手際なので、本来は賃金を払う必要がなく、原価から外すために一度集めるから",
+          "手待ちの時間には予定賃率を使えないので、実際賃率で計算するために別の勘定に集めるから",
+          "直接工の賃金は、作業の内容に関係なく、月末にまとめて仕掛品へ振り替える決まりだから",
+        ],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】（借）製造間接費／（貸）賃金（50時間分すべて）。
+【なぜ】ひとことで：直接か間接かは「人」ではなく、「その時間に、特定の製品そのものを加工していたか」で決まる。
+・修理工・運搬工・検査工などは、製品に手を加えないので間接工です。担当する設備が特定の製品用でも、その賃金は間接労務費です。
+・反対に、直接工でも、手待ち・段取り・間接作業の時間の賃金は、特定の製品をたどれないので間接労務費になります。直接労務費になるのは「直接作業時間」の分だけです。
+・製造間接費に集めた賃金も、原価から外れるわけではありません。予定配賦で製品に配られます。
+【つまずき】問題文の「製品Xの」という言葉に引っ張られないこと。計算問題でも、「直接工の作業時間の内訳（直接作業・間接作業・手待ち）」を読み分けて、直接労務費と間接労務費に分けるのが出発点です。
+【根拠】原価計算基準 十二（労務費計算）。`,
+  },
+  {
+    id: "K102", category: "工業簿記", topic: "材料費（直接・間接の区別）", diagram: "kihon",
+    scene: "製品Aの製造指図書のために、倉庫から主要材料（鋼板）を出した。同じ日に、工場のどの機械にも使う潤滑油と、作業用の手袋も倉庫から出した。",
+    steps: [
+      { role: "流れ", kind: "flow", ask: "倉庫から出した物は、どの勘定からどの勘定へ流れますか（矢印は何本でも引けます）。", flows: [{ from: "材料", to: "仕掛品" }, { from: "材料", to: "製造間接費" }],
+        note: "（借）仕掛品（鋼板の分）・製造間接費（潤滑油・手袋の分）／（貸）材料" },
+      {
+        role: "理由", kind: "choice", ask: "潤滑油と手袋を、仕掛品ではなく製造間接費に流すのはなぜですか。",
+        options: [
+          "どの製品にどれだけ使ったかをたどれない（たどる手間に見合わない）補助的な材料・消耗品だから",
+          "金額が小さく重要性が乏しいので、製品の原価には含めず、期間の費用として処理するから",
+          "倉庫から出しただけで、まだ製品の製造には使われておらず、原価として確定していないから",
+          "製品の一部として形が残らない材料は、原価計算上はすべて非原価項目として扱うから",
+        ],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】鋼板：（借）仕掛品／（貸）材料。潤滑油・手袋：（借）製造間接費／（貸）材料。1回の出庫でも、行き先は2つに分かれる。
+【なぜ】ひとことで：同じ「材料」でも、特定の製品をたどれる物は仕掛品へ直接、たどれない物は製造間接費へ。
+・主要材料（鋼板）は、製品Aの製造指図書のために出したので、製品Aの直接材料費です。
+・潤滑油や手袋は、どの製品にどれだけ使ったかを測れない（測る手間に見合わない）ので、間接材料費として製造間接費に集め、予定配賦で製品に配ります。
+・原価にならないわけではありません。製造間接費を通って、最後は製品の原価に入ります。
+【つまずき】計算問題では「出庫票の内訳」で、主要材料・買入部品（直接）と、補助材料・工場消耗品・消耗工具器具備品（間接）を分けます。「材料の消費＝全部仕掛品」としないこと。
+【根拠】原価計算基準 八（製造原価要素の分類基準）、十一（材料費計算）。`,
+  },
+  {
+    id: "K103", category: "工業簿記", topic: "材料の予定価格（受入価格差異）", diagram: "zairyo",
+    scene: "当社は、材料を買ったときに、あらかじめ決めた予定価格（1kgあたり100円）で受け入れている。当月、材料1,000kgを1kgあたり105円で、代金は後払い（掛け）で買った。",
+    steps: [
+      {
+        role: "読み解き", kind: "choice", ask: "買った時点で、材料勘定にはいくらで記録されますか。",
+        options: [
+          "100,000円（予定価格×買った量）。105,000円との差の5,000円は、買った時点で別に記録する",
+          "105,000円（実際に払う額）。予定価格との差は、材料を使ったときに記録する",
+          "105,000円（実際に払う額）。予定価格は、製品の原価を計算するときだけ使う",
+          "5,000円（予定価格との差額）だけを記録し、残りは使ったときに記録する",
+        ],
+        answer: 1,
+      },
+      { role: "流れ", kind: "flow", ask: "この購入は、どの勘定からどの勘定へ流れますか（矢印は何本でも引けます）。", flows: [{ from: "買掛金", to: "材料" }, { from: "買掛金", to: "材料受入価格差異" }],
+        note: "（借）材料 100,000・材料受入価格差異 5,000／（貸）買掛金 105,000" },
+      {
+        role: "理由", kind: "choice", ask: "買った時点で差を記録する（受入価格差異）やり方の、いちばんの長所は何ですか。",
+        options: [
+          "購買の値段の良し悪しを、使う前の買った時点ですぐにつかめ、材料の消費額も予定価格で早く計算できること",
+          "差異が必ず有利差異になるので、製品の原価を低く抑えられ、利益を安定させられること",
+          "差異を売上原価に振り替える必要がなくなるので、月末の手続を省けること",
+          "月末に残っている材料の金額が、実際に払った額（取得原価）と必ず一致すること",
+        ],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】（借）材料 100,000・材料受入価格差異 5,000／（貸）買掛金 105,000。材料勘定は、受け入れた時点から予定価格で動く。
+【なぜ】ひとことで：「いつ差を出すか」の違い。買ったときに出すのが受入価格差異、使ったときに出すのが消費価格差異。
+・受入価格差異：材料勘定に予定価格で入れるので、払い出し（消費）も予定価格のまま計算でき、差異は買った量の全部について出ます。値段の交渉の良し悪し（購買部門の責任）が、買った時点でわかります。
+・消費価格差異：材料勘定には実際の購入価格で入れ、使ったときに予定価格で仕掛品へ流します。差異は使った量の分だけ出て、材料勘定の中に残ります。
+・受入価格差異のうち、月末に残っている材料の分は、期末の材料に配って実際の取得原価に近づけます（計算問題で「払出高と月末有高に配賦」と出るのはこのため）。
+【つまずき】受入価格差異は「買った量」、消費価格差異は「使った量」に対して出ます。計算問題で差異の量を取り違えやすい点です。
+【根拠】原価計算基準 十一（材料費計算）、四七（原価差異の会計処理）（材料受入価格差異の扱い）。`,
+  },
+  {
+    id: "K104", category: "工業簿記", topic: "製造間接費の予定配賦（配賦差異）", diagram: "kihon",
+    scene: "製造間接費は、あらかじめ決めた配賦率（予定配賦率）で製品に配っている。当月、製造間接費として実際にかかった額は520,000円、製品に配った額は500,000円だった。",
+    steps: [
+      {
+        role: "読み解き", kind: "choice", ask: "月末の製造間接費勘定は、どうなっていますか。",
+        options: [
+          "借方に20,000円が残っている（実際にかかったのに、製品に配りきれなかった分）",
+          "貸方に20,000円が残っている（実際にかかった額より、製品に多く配った分）",
+          "残高はない（製品に配った時点で、実際にかかった額もすべて消えている）",
+          "借方に520,000円が残っている（予定で配った額は、別の勘定に記録されている）",
+        ],
+        answer: 1,
+      },
+      { role: "流れ", kind: "flow", ask: "残った20,000円を整理して、最後に売上原価に含めるまでの流れを引きなさい（原則の処理。矢印は何本でも引けます）。",
+        flows: [{ from: "製造間接費", to: "製造間接費配賦差異" }, { from: "製造間接費配賦差異", to: "売上原価" }],
+        note: "（借）製造間接費配賦差異 20,000／（貸）製造間接費 20,000 → （借）売上原価 20,000／（貸）製造間接費配賦差異 20,000" },
+      { role: "影響", kind: "impact", ask: "売上原価に含めたことで、含める前と比べて次の金額はどう変わりますか。", rows: ["売上原価", "営業利益", "期末の製品・仕掛品の金額"], answer: ["増える", "減る", "変わらない"] },
+    ],
+    explanation: `【結論】製造間接費勘定の借方に20,000円が残る（不利差異）。製造間接費 → 配賦差異 → 売上原価 と流し、売上原価が増えて営業利益が減る。製品・仕掛品は予定配賦のまま。
+【なぜ】ひとことで：製造間接費勘定は「借方＝実際にかかった額」「貸方＝製品に配った額」。差が残ったら、差異勘定に移して空にし、原則として当期の売上原価に含める。
+・配りきれなかった（不利差異）なら借方に残るので、貸方に入れて消し、相手を配賦差異の借方にします。
+・配りすぎた（有利差異）なら貸方に残るので、流れは逆向き（配賦差異 → 製造間接費、売上原価 → 配賦差異）になり、売上原価は減ります。
+・製品・仕掛品の金額は直しません。原則として、差異は当期の売上原価に一括して含めます。
+【つまずき】予定配賦の計算問題では、「差異の金額」だけでなく「有利か不利か」と「売上原価を増やすか減らすか」をセットで答えます。勘定の借方・貸方のどちらに残るかを思い浮かべると、向きを取り違えません。
+【根拠】原価計算基準 三三（間接費の配賦）、四七（原価差異の会計処理）。`,
+  },
+  {
+    id: "K105", category: "工業簿記", topic: "勘定連絡図（工場の1か月）", diagram: "month",
+    scene: "ある工場の1か月を、順に追います。それぞれの出来事が、どの勘定からどの勘定へ流れるかを答えてください。答えた矢印は図に残り、最後に勘定連絡図が1枚できあがります（製造間接費は予定配賦）。",
+    steps: [
+      { role: "流れ", kind: "flow", text: "① 材料を掛けで仕入れ、倉庫に入れた。", ask: "どこからどこへ流れますか。", flows: [{ from: "買掛金", to: "材料" }] },
+      { role: "流れ", kind: "flow", text: "② 製品の製造指図書のために、主要材料を倉庫から出した。", ask: "どこからどこへ流れますか。", flows: [{ from: "材料", to: "仕掛品" }] },
+      { role: "流れ", kind: "flow", text: "③ 製品を加工する工員が、製品の加工をした。また、その工員は段取りを待って手が空いた時間もあった。どちらの時間の賃金も計上する。", ask: "どこからどこへ流れますか（矢印は何本でも引けます）。", flows: [{ from: "賃金", to: "仕掛品" }, { from: "賃金", to: "製造間接費" }] },
+      { role: "流れ", kind: "flow", text: "④ 工場の電力料と、工場の建物の減価償却費を計上した。", ask: "どこからどこへ流れますか。", flows: [{ from: "経費", to: "製造間接費" }] },
+      { role: "流れ", kind: "flow", text: "⑤ 製造間接費を、あらかじめ決めた配賦率で製品に配った。", ask: "どこからどこへ流れますか。", flows: [{ from: "製造間接費", to: "仕掛品" }] },
+      { role: "流れ", kind: "flow", text: "⑥ 製品が完成し、倉庫に入れた。", ask: "どこからどこへ流れますか。", flows: [{ from: "仕掛品", to: "製品" }] },
+      { role: "流れ", kind: "flow", text: "⑦ 製品を得意先に引き渡した（製品の原価を振り替える）。", ask: "どこからどこへ流れますか。", flows: [{ from: "製品", to: "売上原価" }] },
+      { role: "流れ", kind: "flow", text: "⑧ 月末、製造間接費が実際には配った額より多くかかっていたとわかったので、その差を整理し、売上原価に含めた。", ask: "どこからどこへ流れますか（矢印は何本でも引けます）。", flows: [{ from: "製造間接費", to: "製造間接費配賦差異" }, { from: "製造間接費配賦差異", to: "売上原価" }] },
+    ],
+    explanation: `【結論】材料・賃金・経費 → 仕掛品（直接費）／製造間接費（間接費）→ 仕掛品（予定配賦）→ 製品 → 売上原価。差異は製造間接費 → 配賦差異 → 売上原価。
+【なぜ】ひとことで：原価は「費目（材料・賃金・経費）」で集め、「直接か間接か」で行き先を分け、「仕掛品 → 製品 → 売上原価」と製品の動きに合わせて流れる。
+・左の列（材料・賃金・経費）は、原価を「何にかかったか」で集める場所（費目別計算）です。
+・真ん中の製造間接費は、特定の製品をたどれない原価を、いったん集めておく場所です。予定配賦で仕掛品に流れます。
+・仕掛品 → 製品 → 売上原価は、物の動き（作っている途中 → 完成 → 引き渡し）と同じ順番です。
+・予定配賦との差は、製造間接費から配賦差異に移し、原則として売上原価に含めます。
+【つまずき】計算問題の勘定記入（仕掛品勘定・製造間接費勘定の空欄）は、この図の矢印1本1本が、勘定の借方（入ってくる側）と貸方（出ていく側）に1回ずつ書かれたものです。矢印の元の勘定では貸方、先の勘定では借方に記入します。
+【根拠】原価計算基準 七（実際原価の計算手続：費目別計算・部門別計算・製品別計算）。`,
+  },
+  {
+    id: "S101", category: "会計学", topic: "有価証券（保有目的と評価差額）",
+    scene: "当社は、取引先との関係を保つために、その取引先の上場株式を持っている。売買で値上がり益を得るつもりはなく、その取引先は子会社・関連会社でもない。期末の時価は、買ったときの値段を上回っていた。評価差額は、すべて純資産の部に計上する方法を採っている。",
+    steps: [
+      {
+        role: "読み解き", kind: "choice", ask: "この株式は、どの区分の有価証券ですか。",
+        options: ["その他有価証券", "売買目的有価証券", "満期保有目的の債券", "子会社株式・関連会社株式"],
+        answer: 1,
+        note: "取引先との関係を保つための株式（持ち合い株式など）は、その他有価証券の代表例です。",
+      },
+      { role: "影響", kind: "impact", ask: "期末に時価で評価したとき、次の金額はどう変わりますか（税効果は考えない）。", rows: ["当期純利益", "純資産", "総資産"], answer: ["変わらない", "増える", "増える"],
+        note: "（借）投資有価証券／（貸）その他有価証券評価差額金" },
+      {
+        role: "理由", kind: "choice", ask: "値上がり分を当期純利益に含めないのは、なぜですか。",
+        options: [
+          "事業上の関係で持ち続けるもので、すぐに売る予定がなく、値上がりという成果がまだ確定していないから",
+          "上場株式の時価は日々大きく動くので、期末の時価には信頼性がなく、利益の計算に使えないから",
+          "株式の値上がり益には税金がかからないので、当期純利益に含めると税金の計算と合わなくなるから",
+          "取引先との関係に配慮して、その株式で利益が出ていることを損益計算書に表さないためだから",
+        ],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】その他有価証券。（借）投資有価証券／（貸）その他有価証券評価差額金。当期純利益は変わらず、純資産と総資産が増える。
+【なぜ】ひとことで：その他有価証券は「売るつもりのない投資」。時価は貸借対照表に映すが、値上がりはまだ実現していないので利益にはしない。
+・売買目的有価証券は、値上がり益をねらって売り買いするので、値動きそのものが成果です。評価差額は当期の損益にします。
+・その他有価証券は、取引先との関係などのために持ち続けます。値上がりしても、すぐに売ってお金にするわけではないので、成果が確定していない（投資のリスクから解放されていない）と考え、純資産の部に置いておきます。
+・売ったときに、はじめて売却損益として当期純利益に入ります。
+【つまずき】「時価で評価する＝評価損益が出る」ではありません。保有目的で、評価差額を損益にするか純資産に入れるかが変わります。計算問題では、まず保有目的を問題文から読み取ります。
+【根拠】金融商品に関する会計基準（企業会計基準第10号）（その他有価証券の評価差額の処理。項番号は未確認）、討議資料「財務会計の概念フレームワーク」第4章（投資のリスクからの解放）。`,
+  },
+  {
+    id: "S102", category: "会計学", topic: "税効果会計（一時差異と永久差異）",
+    scene: "得意先を接待するための飲食代を支払い、全額を費用（交際費）にした。税金の計算では、このうちの一部が費用として認められない（損金不算入）。",
+    steps: [
+      {
+        role: "読み解き", kind: "choice", ask: "費用として認められなかった部分は、将来の税金の計算でどうなりますか。",
+        options: [
+          "将来になっても費用として認められることはなく、会計と税金の計算のずれは解消しない",
+          "翌期以降に費用として認められるので、会計と税金の計算のずれはいずれ解消する",
+          "得意先が当社の商品を買ったときに費用として認められ、ずれはそのときに解消する",
+          "税務調査で事業に必要と認められれば費用になるので、そのときにずれが解消する",
+        ],
+        answer: 1,
+      },
+      {
+        role: "処理", kind: "choice", ask: "では、この部分は税効果会計の対象になりますか。",
+        options: [
+          "対象にならない",
+          "対象になる（将来減算一時差異として、繰延税金資産を計上する）",
+          "対象になる（将来加算一時差異として、繰延税金負債を計上する）",
+          "対象になるが、回収できないので評価性引当額を差し引いて計上する",
+        ],
+        answer: 1,
+      },
+      {
+        role: "影響", kind: "choice", ask: "この結果、税負担率（法人税等÷税引前当期純利益）は、法定実効税率と比べてどうなりますか。",
+        options: [
+          "高くなる（会計上は費用なのに、税金の計算では費用にならず、その分の税金が上乗せされるから）",
+          "低くなる（交際費の分だけ税引前当期純利益が小さくなり、税率が下がるから）",
+          "同じになる（税効果会計によって、税負担率は必ず法定実効税率にそろうから）",
+          "同じになる（交際費は営業外費用なので、法人税等の計算には影響しないから）",
+        ],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】税効果会計の対象にならない（永久差異）。そのため、税負担率は法定実効税率より高くなる。
+【なぜ】ひとことで：税効果会計が調整するのは「今はずれているが、将来もとに戻るずれ（一時差異）」だけ。
+・減価償却の超過額や貸倒引当金の超過額は、資産を処分したときや貸倒れが確定したときに、税金の計算でも費用になります。ずれは先送りなだけなので、将来の税金が減る分を繰延税金資産にします。
+・交際費の損金不算入額は、将来も費用として認められません。将来の税金を減らす効果がないので、繰延税金資産にはなりません。
+・税効果会計を使っても、永久差異の分だけ税負担率は法定実効税率からずれます。決算書の注記の「税率差異」の代表例です。
+【つまずき】「会計と税金がずれている」だけで対象と判断しないこと。判断の基準は「将来解消するかどうか」です。計算問題では、税効果の対象となる差異（一時差異）だけを拾って税率を掛けます。
+【根拠】税効果会計に係る会計基準（一時差異の定義。項番号は未確認）。`,
+  },
+  {
+    id: "S103", category: "会計学", topic: "ストック・オプション",
+    scene: "当社は従業員に、「2年後から、自社の株式を1株500円で買える権利」を無料で与えた。この権利を使えるのは、これから2年間会社で働き続けた人だけである。",
+    steps: [
+      {
+        role: "読み解き", kind: "choice", ask: "会社は、この権利と引き換えに、何を受け取っていると考えますか。",
+        options: [
+          "従業員がこれから2年間働くこと（労働のサービス）",
+          "何も受け取っていない（無料で与えたので、会社に費用は生じない）",
+          "従業員が将来、権利を使うときに払い込む1株500円のお金",
+          "従業員のやる気が高まることによる、会社の株価の上昇",
+        ],
+        answer: 1,
+      },
+      {
+        role: "処理", kind: "choice", ask: "権利を使えるようになるまで（2年間）の、各期の仕訳はどれですか。",
+        options: ["（借）株式報酬費用／（貸）新株予約権", "（借）株式報酬費用／（貸）未払費用", "（借）給料／（貸）資本金", "仕訳はしない（権利が使われたときに資本金を計上する）"],
+        answer: 1,
+      },
+      {
+        role: "理由", kind: "choice", ask: "相手の勘定を、負債ではなく純資産（新株予約権）にするのはなぜですか。",
+        options: [
+          "お金などを手放す義務ではなく、将来、株式を渡す（使われるとは限らない）約束にすぎず、負債の定義に当てはまらないから",
+          "株式報酬費用のような費用の相手勘定は、お金の支払いがない限り、すべて純資産の部に計上する決まりだから",
+          "ストック・オプションは従業員への給料にあたるので、配当と同じく利益剰余金を直接減らす必要があるから",
+          "権利が使われるかどうかがわからない間は、金額を見積もれないので、負債として計上することができないから",
+        ],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】会社は従業員の労働を受け取っている。各期に（借）株式報酬費用／（貸）新株予約権。新株予約権は純資産の部（株主資本以外）。
+【なぜ】ひとことで：「無料で与えた」ように見えても、実際は「これから働いてもらう対価」。サービスを受け取った分を費用にし、相手は「将来株を渡す約束」なので純資産。
+・費用：従業員の労働というサービスを消費しているので、権利を使えるようになるまでの期間に分けて費用にします。
+・負債ではない：負債は「お金などの資源を手放す義務」です。ストック・オプションは株を渡す約束で、しかも使われるとは限りません。
+・株主資本でもない：まだ株主ではない人の持分なので、株主資本とは分けて、新株予約権として表示します。
+・権利が使われたら資本金などに振り替え、使われずに失効したら新株予約権戻入益（利益）にします。
+【つまずき】計算問題で「失効の見込み」が変わったときは、それまでの累計額を見直し、差額をその期の費用にします（過去の期は直さない）。
+【根拠】ストック・オプション等に関する会計基準（企業会計基準第8号）、貸借対照表の純資産の部の表示に関する会計基準（企業会計基準第5号）（項番号は未確認）。`,
+  },
+  {
+    id: "K106",
+    category: "工業簿記",
+    topic: "経費（行き先と消費額の決め方）",
+    diagram: "kihon",
+    scene: "製品Bの注文（製造指図書）のために、メッキ加工を外部の業者に依頼し、その加工代を当月分として計上した。あわせて、工場全体の電力料（メーターで測った当月分）も計上した。",
+    steps: [
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "どこからどこへ流れますか（矢印は何本でも引けます）。",
+        flows: [
+          { from: "経費", to: "仕掛品" },
+          { from: "経費", to: "製造間接費" },
+        ],
+        note: "（借）仕掛品（加工代）・製造間接費（電力料）／（貸）経費",
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "外部の業者への加工代を、仕掛品に直接入れられるのはなぜですか。",
+        options: ["製品Bの注文のための加工だとはっきりしていて、どの製品の原価かを直接たどれるから", "外部に支払うお金は、工場の中でかかる費用と違い、必ず製品の原価に直接入れる決まりだから", "加工代は月末まで金額が決まらないので、製造間接費を通すと原価の計算が間に合わないから", "電力料に比べて金額が大きく重要性が高いので、特別に仕掛品へ直接入れることにしているから"],
+        answer: 1,
+      },
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "電力料のように、メーターで測った当月の使用量で金額を決める経費の、当月の消費額はどう決まりますか。",
+        options: ["測定経費として、支払った額ではなく、当月に測った使用量にもとづく額が消費額になる", "支払経費として、当月に電力会社へ支払った額が、そのまま当月の消費額になる", "月割経費として、1年間の見込額を12で割った額が、当月の消費額になる", "発生経費として、月末にまとめて実際に発生した額を、翌月の消費額とする"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】加工代：（借）仕掛品／（貸）経費。電力料：（借）製造間接費／（貸）経費。電力料は測った使用量（測定経費）で消費額を決める。
+【なぜ】ひとことで：経費でも「どの製品のためか」をたどれるものは仕掛品へ直接、たどれないものは製造間接費へ。金額は「払った額」ではなく「当月に使った分」。
+・外注加工賃は、特定の注文のための加工なので、経費の中でも仕掛品に直課します。
+・電力料・減価償却費・保険料などは工場全体のための費用なので、製造間接費に集めます。
+・消費額の決め方は4つです。支払経費（支払額に前月・当月の未払・前払を加減）、月割経費（年額÷12：減価償却費など）、測定経費（メーター：電力料・ガス代など）、発生経費（その月に発生した額：棚卸減耗費など）。
+【つまずき】計算問題では、外注加工賃の「支払額」をそのまま使わず、前月未払を引き当月未払を足します。電力料は請求額ではなく測定額です。
+【根拠】原価計算基準 八（製造原価要素の分類基準）、十三（経費計算）。`,
+  },
+  {
+    id: "K107",
+    category: "工業簿記",
+    topic: "材料の予定価格（消費価格差異）",
+    diagram: "zairyo2",
+    scene: "当社は、材料を買ったときは実際に支払う値段で記録している。使ったときは、あらかじめ決めた予定価格（1kgあたり100円）で製品の原価に入れている。当月、材料800kgを製品の製造に使った。この800kgの実際の値段（先入先出法で計算）は83,200円だった。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "製品の原価（仕掛品）にはいくら入りますか。また、材料勘定には何が残りますか。",
+        options: ["仕掛品には80, 000円が入り、材料勘定には実際の値段との差3, 200円が、借方に余分に残る", "仕掛品には83, 200円が入り、材料勘定には予定価格との差は何も残らない", "仕掛品には80, 000円が入り、差の3, 200円は買ったときにすでに別の勘定へ移してある", "仕掛品には83, 200円が入り、予定価格との差3, 200円が、材料勘定の貸方に残る"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "使ったときの流れを、差の整理まで含めて引きなさい（矢印は何本でも引けます）。",
+        flows: [
+          { from: "材料", to: "仕掛品" },
+          { from: "材料", to: "材料消費価格差異" },
+        ],
+        note: "（借）仕掛品 80,000／（貸）材料 80,000　（借）材料消費価格差異 3,200／（貸）材料 3,200",
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "使ったときに予定価格を使う理由として、最も適切なものは。",
+        options: ["材料の値段の上がり下がりを製品の原価から切り離し、実際の値段の計算を待たずに原価を出せるから", "予定価格で計算すると差異が必ず有利差異になるので、製品の原価を低く抑えて利益を安定させられるから", "先入先出法では実際の消費単価が計算できない場合があるので、代わりに予定価格を使う必要があるから", "予定価格を使えば、月末に残っている材料の帳簿の金額も予定価格にそろい、棚卸の手間が省けるから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】（借）仕掛品 80,000／（貸）材料 80,000、（借）材料消費価格差異 3,200／（貸）材料 3,200（不利差異）。
+【なぜ】ひとことで：材料勘定は「借方＝実際の値段で入った額」「貸方＝予定価格で出した額」。使った分の実際の値段との差は、材料勘定に残るので差異勘定に移す。
+・実際の消費額は83,200円なのに、材料勘定からは80,000円しか出していません。使った分なのに3,200円が材料勘定の借方に余分に残っているので、それを差異（借方）に移します。
+・予定価格より実際が高ければ不利差異（差異が借方）、安ければ有利差異（流れは逆向き）です。
+・月末の材料の残りは、実際の値段のままです（受入価格差異の方法との違い）。
+【つまずき】消費価格差異は「使った量」に対して出ます。計算問題では、実際の消費単価（先入先出法・平均法）を出してから、予定価格との差×使った量で求めます。
+【根拠】原価計算基準 十一（材料費計算：予定価格）、四七（原価差異の会計処理）。`,
+  },
+  {
+    id: "K108",
+    category: "工業簿記",
+    topic: "賃金の予定賃率（賃率差異）",
+    diagram: "chingin",
+    scene: "工員の賃金は、働いた時間×あらかじめ決めた時給（予定賃率）で、製品の原価や製造間接費に入れている。月末に、当月に実際に働いた分の賃金（支給額から前月分の未払いを引き、当月分の未払いを足した額）を計算したところ、予定賃率で入れた額より多かった。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "月末の賃金勘定は、どうなっていますか。",
+        options: ["借方（実際に働いた分）が貸方（予定賃率で入れた分）より多く、その差が借方に残っている", "貸方（予定賃率で入れた分）が借方（実際に働いた分）より多く、その差が貸方に残っている", "予定賃率で入れた時点で実際の賃金も消えているので、賃金勘定に差は残っていない", "差は賃金勘定ではなく、給料を支払った現金や預り金の勘定のほうに残っている"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "残った差を整理する流れを引きなさい。",
+        flows: [
+          { from: "賃金", to: "賃率差異" },
+        ],
+        note: "（借）賃率差異／（貸）賃金（不利差異）",
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "この差異を原則どおり処理すると、処理する前と比べて次の金額はどう変わりますか。",
+        rows: ["売上原価", "営業利益", "期末の仕掛品・製品の金額"],
+        answer: ["増える", "減る", "変わらない"],
+      },
+    ],
+    explanation: `【結論】賃金勘定の借方に差が残る（不利差異）。（借）賃率差異／（貸）賃金。原則として売上原価に含めるので、売上原価が増え、営業利益が減る。
+【なぜ】ひとことで：賃金勘定は「借方＝当月に実際に働いた分」「貸方＝予定賃率で製品などに入れた分」。差は賃率差異に移す。
+・借方の「実際に働いた分」は、支給額そのものではありません。支給額には前月に働いた分が含まれ、当月に働いた分の一部は翌月に払うので、前月未払を引き当月未払を足して直します。
+・予定賃率で入れた額（貸方）が少なかったので、借方に差が残ります。貸方に入れて消し、相手を賃率差異の借方にします。
+・製品・仕掛品は予定賃率のまま直しません。
+【つまずき】計算問題の賃金勘定は、借方に「当月支給額」と「当月末未払」、貸方に「前月末未払」と「予定消費額」が並びます。差額が賃率差異です。支給額をそのまま実際消費額にしないこと。
+【根拠】原価計算基準 十二（労務費計算：予定賃率）、四七（原価差異の会計処理）。`,
+  },
+  {
+    id: "K109",
+    category: "工業簿記",
+    topic: "部門別計算（補助部門費の配賦）",
+    diagram: "bumon",
+    scene: "工場には、製品を加工する2つの部門（切削部・組立部）と、工場内に電力を送る動力部がある。月中に、工場で発生した費用のうち特定の製品をたどれないものを、各部門に集めた（第1次集計）。月末に、その後の手続を行う。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "動力部に集めた費用は、そのままでは製品に配れません。なぜですか。",
+        options: ["動力部は製品を加工しないので、製品と結び付く基準（作業時間など）を持っていないから", "動力部の費用は製品の原価にならないので、月末に損益へ振り替える決まりになっているから", "動力部の費用は金額が小さいので、製品ごとに配る手間に見合わず、配らないことにしているから", "動力部は工場の外にある部門なので、工場の原価計算の対象には含まれていないから"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        text: "月末、動力部の費用を、切削部と組立部が使った電力量に応じて負担させた。",
+        ask: "どこからどこへ流れますか（矢印は何本でも引けます）。",
+        flows: [
+          { from: "動力部費", to: "切削部費" },
+          { from: "動力部費", to: "組立部費" },
+        ],
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        text: "続いて、切削部と組立部の費用を、それぞれの部門の作業時間にもとづく予定配賦率で製品に配った。",
+        ask: "どこからどこへ流れますか（矢印は何本でも引けます）。",
+        flows: [
+          { from: "切削部費", to: "仕掛品" },
+          { from: "組立部費", to: "仕掛品" },
+        ],
+      },
+    ],
+    explanation: `【結論】動力部費 → 切削部費・組立部費（第2次集計）→ 仕掛品（予定配賦）。補助部門費は、製造部門を通ってから製品に入る。
+【なぜ】ひとことで：製品と直接つながっているのは製造部門だけ。補助部門の費用は、いったん製造部門に負担させてから、製造部門の基準で製品に配る。
+・補助部門（動力部・修繕部・工場事務部など）は、製造部門にサービスを提供する部門です。製品を加工しないので、製品に配る基準を持ちません。
+・そこで、サービスを使った量（電力量など）で製造部門に配り（第2次集計）、製造部門の作業時間などで製品に配ります。
+・部門ごとに配賦率を分けると、手間のかかる部門をよく使う製品に、原価が正しく配られます。
+【つまずき】補助部門費を製品（仕掛品）に直接配る矢印は引きません。計算問題でも、まず補助部門費を製造部門に配り（直接配賦法・階梯式・相互配賦法）、製造部門費の合計から部門別の配賦率を出します。
+【根拠】原価計算基準 十五〜十八（部門別計算：第1次集計・第2次集計）。`,
+  },
+  {
+    id: "K110",
+    category: "工業簿記",
+    topic: "部門別計算（製造部門費の配賦差異）",
+    diagram: "bumon",
+    scene: "切削部の費用は、切削部の機械の運転時間×予定配賦率で製品に配っている。月末、切削部の実際の費用（動力部から負担した分も含む）は、製品に配った額より少なかった。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "月末の切削部費の勘定は、どうなっていますか。",
+        options: ["貸方（製品に配った額）が借方（実際の費用）より多く、その差が貸方に残っている（配りすぎ）", "借方（実際の費用）が貸方（製品に配った額）より多く、その差が借方に残っている（配りきれない）", "差は切削部費ではなく、費用を負担させた動力部費の勘定のほうに残っている", "月末に実際の費用で製品に配り直すので、切削部費の勘定には差は残らない"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "残った差を整理する流れを引きなさい。",
+        flows: [
+          { from: "部門費配賦差異", to: "切削部費" },
+        ],
+        note: "（借）切削部費／（貸）部門費配賦差異（有利差異）",
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "この差異を、原則どおり当期の売上原価に振り替えると、振り替える前と比べて次の金額はどう変わりますか。",
+        rows: ["売上原価", "営業利益"],
+        answer: ["減る", "増える"],
+      },
+    ],
+    explanation: `【結論】切削部費の貸方に差が残る（有利差異）。（借）切削部費／（貸）部門費配賦差異。売上原価に振り替えると、売上原価が減り、営業利益が増える。
+【なぜ】ひとことで：配りすぎた（有利差異）なら貸方に残るので、借方に入れて消す。相手は配賦差異の貸方。
+・製造部門費の勘定は、借方に「その部門の実際の費用（自部門の費用＋補助部門から負担した分）」、貸方に「予定配賦額」が入ります。
+・配りすぎは、製品の原価を実際より高く計算したということなので、売上原価から差し引いて実際に近づけます。
+・配りきれなかった（不利差異）ときは、K104 の製造間接費と同じく、矢印は部門費 → 配賦差異の向きです。
+【つまずき】部門別計算の配賦差異は、部門ごとに出ます。計算問題では「部門ごとの予定配賦額」と「部門ごとの実際額（第2次集計後）」を比べます。補助部門費の配賦が終わる前の額と比べないこと。
+【根拠】原価計算基準 十八（部門費の第2次集計）、三三（間接費の配賦）、四七（原価差異の会計処理）。`,
+  },
+  {
+    id: "K111",
+    category: "工業簿記",
+    topic: "個別原価計算（仕損費）",
+    diagram: "kobetsu",
+    scene: "注文品（製造指図書#11）の一部に、作業中に傷がついた。ふだんの作業でも時々起きる程度のもので、補修すれば合格品になる。補修のために新しい指図書（#11-1）を発行し、補修にかかった材料・賃金などをそこに集めた。補修が終わった。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "補修指図書#11-1に集めた原価は、何を表していますか。",
+        options: ["注文品#11を合格品にするために、余分にかかった原価（仕損費）", "注文品#11とは別に、新しく作った製品の原価", "作業中の失敗による損失なので、原価にはならない金額", "注文品#11の売値から差し引く、得意先への値引きの額"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "この仕損費を、注文品#11だけに負担させるとき、補修指図書から最後に負担するところまでの流れを引きなさい（矢印は何本でも引けます）。",
+        flows: [
+          { from: "補修指図書", to: "仕損費" },
+          { from: "仕損費", to: "元の指図書" },
+        ],
+        note: "（借）仕損費／（貸）仕掛品（#11-1）　（借）仕掛品（#11）／（貸）仕損費",
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "この種の仕損がどの注文でも少しずつ起きるので、特定の注文ではなく工場全体で負担させることにした場合、仕損費はどこへ流しますか。",
+        options: ["製造間接費（予定配賦率の計算に含めて、すべての注文に少しずつ負担させる）", "注文品#11の指図書（傷がついた注文なので、どんな場合も#11が負担する）", "損益（ふだんの作業でも起きる仕損でも、すべて原価にしない）", "補修指図書#11-1（独立した指図書として、そのまま月末仕掛品に残す）"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】補修指図書 → 仕損費 → 指図書#11（その注文だけが負担）。工場全体で負担させるなら、仕損費 → 製造間接費。
+【なぜ】ひとことで：個別原価計算では、ふつうに起きる仕損の原価は「合格品を作るための原価」として、注文（指図書）に負担させる。どの注文に負担させるかで流れ先が変わる。
+・補修指図書に集めた原価が仕損費です。いったん仕損費勘定に移し、負担させる先に流します。
+・特定の注文のための仕損なら、その注文の指図書に直接加えます（直接経費として処理）。
+・どの注文でも起きる仕損で、注文ごとに負担させるのが合わないなら、製造間接費に含めて予定配賦で配ります（その場合、予定配賦率の計算に仕損費の見込みを入れます）。
+・異常な原因による仕損は、原価にしません（非原価項目）。
+【つまずき】計算問題では、「補修指図書の原価＝仕損費」「新しく作り直す場合は、新しい指図書の原価から、仕損品の売却価値を引いた額」と区別します。また、仕損費を製造間接費に入れる方法では、二重に負担させないよう、予定配賦率に仕損費の見込額を含めます。
+【根拠】原価計算基準 三五（仕損費の計算及び処理）。`,
+  },
+  {
+    id: "K112",
+    category: "工業簿記",
+    topic: "工程別総合原価計算（半製品）",
+    diagram: "kotei",
+    scene: "部品を作る第1工程と、それを組み立てる第2工程がある。第1工程でできた部品は、いったん部品倉庫に保管し、必要な分を第2工程に出す。部品は、修理用として外部の得意先にも販売している。",
+    steps: [
+      {
+        role: "流れ",
+        kind: "flow",
+        text: "① 第1工程で部品が完成し、部品倉庫に入れた。",
+        ask: "どこからどこへ流れますか。",
+        flows: [
+          { from: "第1工程仕掛品", to: "半製品" },
+        ],
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        text: "② 部品倉庫から、部品を第2工程に出した。",
+        ask: "どこからどこへ流れますか。",
+        flows: [
+          { from: "半製品", to: "第2工程仕掛品" },
+        ],
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        text: "③ 部品倉庫から、部品を外部の得意先に引き渡した（原価の振替）。",
+        ask: "どこからどこへ流れますか。",
+        flows: [
+          { from: "半製品", to: "売上原価" },
+        ],
+      },
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "第2工程では、受け取った部品の原価をどう扱いますか。",
+        options: ["第2工程の始点で投入した材料と同じように扱う（前工程費）", "第2工程の加工費として、加工の進み具合に応じて扱う", "第1工程の原価なので、第2工程の計算には含めない", "部品の外部への売値で受け入れ、売値との差を利益にする"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】第1工程 → 半製品（部品倉庫）→ 第2工程（前工程費）／売上原価（外部販売）。
+【なぜ】ひとことで：第1工程の完成品が「そのまま売れる物」なら、いったん半製品という在庫にする。第2工程に出した分は、第2工程の始点で入れる材料と同じに扱う。
+・第1工程の完成品をすべて第2工程にすぐ送るなら、第1工程 → 第2工程と直接流れます（半製品は通らない）。
+・倉庫に保管し、外部にも売るなら、半製品勘定を通します。売った分は売上原価、第2工程に出した分は前工程費です。
+・前工程費は第2工程の始点で全部入っているので、第2工程の月末仕掛品にも、加工の進み具合に関係なく1個分まるごと入っています。
+【つまずき】計算問題で、第2工程の月末仕掛品の前工程費に進捗度を掛けないこと（数量で按分）。また、累加法では前工程費の内訳（材料費・加工費）は第2工程では区別しません（非累加法との違い）。
+【根拠】原価計算基準 二五（工程別総合原価計算）。`,
+  },
+  {
+    id: "K113",
+    category: "工業簿記",
+    topic: "標準原価計算（シングル・プラン）",
+    diagram: "hyojun",
+    scene: "標準原価計算を採用している。材料は、買ったときに実際の値段で記録する。製造に使うときは、当月の生産量に見合う標準の量×標準の値段（標準原価）で仕掛品に入れる。当月、材料を標準より多く使い、実際の値段も標準より高かった。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "この方法で、仕掛品勘定の借方に入る材料の金額はどれですか。",
+        options: ["標準の値段×当月の生産量に見合う標準の量", "実際の値段×実際に使った量", "標準の値段×実際に使った量", "実際の値段×当月の生産量に見合う標準の量"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "材料を使ったときの流れを、差異も含めてすべて引きなさい（矢印は何本でも引けます）。",
+        flows: [
+          { from: "材料", to: "仕掛品" },
+          { from: "材料", to: "材料価格差異" },
+          { from: "材料", to: "材料数量差異" },
+        ],
+        note: "（借）仕掛品（標準）・材料価格差異・材料数量差異／（貸）材料（実際）",
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "この記帳の方法を何と呼びますか。また、差異はどこで把握されますか。",
+        options: ["シングル・プラン。差異は、仕掛品に入る前の材料勘定の段階で把握される", "パーシャル・プラン。差異は、月末にまとめて仕掛品勘定で把握される", "シングル・プラン。差異は、月末にまとめて仕掛品勘定で把握される", "パーシャル・プラン。差異は、仕掛品に入る前の材料勘定の段階で把握される"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】シングル・プラン：（借）仕掛品（標準原価）・材料価格差異・材料数量差異／（貸）材料（実際）。差異は材料勘定から出る。
+【なぜ】ひとことで：シングル・プランは「仕掛品に入れる時点から標準原価」。だから、実際との差は仕掛品に入る前（材料勘定）で切り離す。
+・仕掛品勘定は、借方も貸方もすべて標準原価になります。
+・材料を使うたびに差異がわかるので、管理に早く役立ちますが、使ったときに標準の量を決められる仕組み（標準の出庫票など）が必要です。
+・パーシャル・プランは、仕掛品に実際の額で入れ、月末に仕掛品勘定で差異を出します（K114）。
+【つまずき】シングル・プランとパーシャル・プランは、差異の「額」は同じで、「どの勘定から出るか」と「仕掛品の借方の金額」が違います。勘定記入の問題では、仕掛品の借方が標準か実際かを最初に確かめます。
+【根拠】原価計算基準 四四〜四七（標準原価計算制度における原価差異）。シングル・プラン、パーシャル・プランは学習上の用語で、基準の用語ではない。`,
+  },
+  {
+    id: "K114",
+    category: "工業簿記",
+    topic: "標準原価計算（パーシャル・プラン）",
+    diagram: "hyojun",
+    scene: "標準原価計算を採用している。材料は、実際の値段×実際に使った量で仕掛品に入れ、完成品は標準原価で製品勘定に移している。当月、材料を標準より多く使い、実際の値段も標準より高かった（月初・月末の仕掛品はない）。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "月末、完成品を製品に移した後の仕掛品勘定は、どうなっていますか。",
+        options: ["借方（実際の額）が貸方（標準原価）より多く、差異の分が借方に残っている", "貸方（標準原価）が借方（実際の額）より多く、差異の分が貸方に残っている", "完成品を製品に移した時点で、仕掛品勘定に差は残っていない", "差は仕掛品勘定ではなく、材料勘定のほうに残っている"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "材料の使用から完成、差異の整理までの流れを、すべて引きなさい（矢印は何本でも引けます）。",
+        flows: [
+          { from: "材料", to: "仕掛品" },
+          { from: "仕掛品", to: "製品" },
+          { from: "仕掛品", to: "材料価格差異" },
+          { from: "仕掛品", to: "材料数量差異" },
+        ],
+        note: "（借）仕掛品／（貸）材料（実際）　（借）製品／（貸）仕掛品（標準）　（借）材料価格差異・材料数量差異／（貸）仕掛品",
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "シングル・プランと比べたときの、パーシャル・プランの特徴として正しいものは。",
+        options: ["実際の額で仕掛品に入れるので記帳は簡単だが、差異がわかるのは月末になる", "差異を材料を使った時点で把握できるので、シングル・プランより早く管理に役立つ", "仕掛品勘定の借方・貸方とも標準原価になるので、仕掛品勘定に差異が残らない", "実際の額と標準原価の差が生じないので、原価差異を計算する必要がない"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】パーシャル・プラン：仕掛品の借方は実際、貸方（製品）は標準。差は仕掛品勘定に残り、仕掛品 → 各差異と流す（不利差異）。
+【なぜ】ひとことで：パーシャル・プランは「入るときは実際、出るときは標準」。だから差は仕掛品勘定の中に残り、月末にそこから差異勘定へ移す。
+・材料を使うときは、実際の額で仕掛品に入れるだけなので、出庫のたびに標準の量を決める必要がなく、記帳は簡単です。
+・その代わり、差異がわかるのは月末に仕掛品勘定を締めたときです。
+・シングル・プランなら、差異は材料勘定から出ます（K113）。差異の額は同じです。
+【つまずき】有利差異なら、仕掛品勘定の貸方に差が残り、流れは差異 → 仕掛品の向きになります。計算問題の仕掛品勘定では、借方の当月製造費用が実際額か標準原価かで、プランを見分けます。
+【根拠】原価計算基準 四四〜四七。シングル・プラン、パーシャル・プランは学習上の用語で、基準の用語ではない。`,
+  },
+  {
+    id: "K115",
+    category: "工業簿記",
+    topic: "本社工場会計",
+    diagram: "honsha",
+    scene: "工場は本社から独立して帳簿をつけている。工場で使う材料を、工場で受け取った。代金の支払い（買掛金）は本社が管理している。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "この取引は、どちらの帳簿に記録しますか。",
+        options: ["本社と工場の両方に記録し、お互いの貸し借りを「工場」「本社」の勘定で表す", "材料を受け取った工場の帳簿だけに、材料と買掛金を記録する", "代金を支払う本社の帳簿だけに、材料と買掛金を記録する", "決算のときに、本社の帳簿にまとめて記録する"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "本社の帳簿と工場の帳簿で、それぞれどこからどこへ流れますか（矢印は何本でも引けます）。",
+        flows: [
+          { from: "買掛金", to: "工場" },
+          { from: "本社", to: "材料" },
+        ],
+        note: "本社：（借）工場／（貸）買掛金　工場：（借）材料／（貸）本社",
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "決算で本社と工場の帳簿を合わせるとき、「工場」勘定と「本社」勘定はどうなりますか。",
+        options: ["金額が一致し、互いに消し合う（会社の中の貸し借りなので外部には出ない）", "どちらも資産として、合わせた貸借対照表に残る", "工場勘定だけが残り、本社が工場に投資した資産として表示される", "差額が出るので、その差額を利益として計上する"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】本社：（借）工場／（貸）買掛金。工場：（借）材料／（貸）本社。工場勘定と本社勘定は、会社の中の貸し借りなので、合わせると消し合う。
+【なぜ】ひとことで：帳簿を分けると、片方だけでは仕訳が完成しない取引が出る。足りない相手を「本社」「工場」という勘定で表す。
+・工場の帳簿には買掛金がない（本社が管理）ので、工場は相手を「本社」にします（本社に借りができた）。
+・本社の帳簿には材料がない（工場が管理）ので、本社は相手を「工場」にします（工場に貸しができた）。
+・工場勘定（本社の帳簿の借方残高）と本社勘定（工場の帳簿の貸方残高）は、いつも同じ額になり、合算すると消えます。
+【つまずき】計算問題では「どの勘定を工場の帳簿に置いているか」が問題文に書かれています。その一覧にない勘定は、相手を本社（または工場）に置き換えます。工場から本社へ製品を送る取引で、内部の利益を付ける場合は、決算で内部利益を消す点にも注意します。
+【根拠】会計基準ではなく、記帳の方法（工場会計の独立）。`,
+  },
+  {
+    id: "K116",
+    category: "工業簿記",
+    topic: "材料の棚卸減耗（原価と非原価）",
+    diagram: "genmo",
+    scene: "月末、倉庫の材料を数えたところ、帳簿の数量より少なかった。少なかった分のうち一部は、保管中の目減りとして毎月ふつうに起きる程度だった。残りは、倉庫の雨漏りで材料が使えなくなったものだった。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "2つの減り方は、それぞれどう扱いますか。",
+        options: ["ふつうの目減りは製造の原価（製造間接費）にし、雨漏りの分は原価にしない（非原価）", "どちらも製品を作る過程で起きた減少なので、両方とも製造の原価にする", "どちらも製品には使われていないので、両方とも原価にしない（非原価）", "ふつうの目減りは原価にせず、雨漏りの分だけを製造の原価にする"],
+        answer: 1,
+      },
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "どこからどこへ流れますか（矢印は何本でも引けます）。",
+        flows: [
+          { from: "材料", to: "製造間接費" },
+          { from: "材料", to: "棚卸減耗損" },
+        ],
+        note: "（借）製造間接費（ふつうの目減り）・棚卸減耗損（雨漏りの分）／（貸）材料",
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "雨漏りの分を製品の原価に入れないのはなぜですか。",
+        options: ["製品を作るうえで避けられないものではなく、入れると製品の原価が異常に高く計算されるから", "雨漏りによる損失は金額が小さく重要性が乏しいので、原価の計算から外してよいから", "雨漏りの損失は保険で埋め合わせられるので、会社にとっての損失にはならないから", "材料の目減りは、どんな原因であっても、製品の原価にはならない決まりだから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】ふつうの目減り：（借）製造間接費／（貸）材料。雨漏りの分：（借）棚卸減耗損（非原価）／（貸）材料。
+【なぜ】ひとことで：原価になるのは「製品を作るためにふつうに起きる」もの。異常な原因の損失は、製品の原価に入れない。
+・保管中の目減りは、材料を持っていればふつうに起きるので、製造のための原価（間接経費）として製造間接費に入れ、予定配賦で製品に配ります。
+・雨漏り・盗難・災害など、ふつうでない原因の損失は、製品の原価に入れると、その月の製品だけが不当に高くなります。非原価項目として、営業外費用や特別損失にします。
+【つまずき】計算問題では、減耗の数量に掛ける単価に注意します（先入先出法なら、月末に残っている材料の単価）。正常か異常かは、問題文の「通常発生する程度」「異常な原因」といった言葉で判断します。
+【根拠】原価計算基準 五（非原価項目）、十三（経費計算：棚卸減耗費）。`,
+  },
+  {
+    id: "G101",
+    category: "原価計算",
+    topic: "直接原価計算",
+    diagram: "chokusetsu",
+    scene: "当社は、内部の管理のために、製造原価を、生産量に比例して増える部分（材料費など）と、生産量に関係なく毎月一定額かかる部分（工場の建物の減価償却費・工場長の給料など）に分けている。製品の原価には、比例して増える部分だけを入れる方法（直接原価計算）を採っている。",
+    steps: [
+      {
+        role: "流れ",
+        kind: "flow",
+        ask: "毎月一定額かかる製造原価は、どこからどこへ流れますか。",
+        flows: [
+          { from: "固定製造原価", to: "損益" },
+        ],
+        note: "固定製造原価は、製品の原価に入れず、発生した月の費用（期間原価）にする",
+      },
+      {
+        role: "影響",
+        kind: "choice",
+        ask: "当月は、作ったのに売れ残った製品があった（月初の在庫はない）。全部の製造原価を製品の原価に入れる方法（全部原価計算）と比べると、当月の営業利益はどうなりますか。",
+        options: ["直接原価計算のほうが小さい（売れ残りに含まれるはずの固定費まで、当月の費用になるから）", "直接原価計算のほうが大きい（固定費を製品に入れないので、売上原価が小さくなるから）", "どちらの方法でも同じ（固定費の総額は、どちらの方法でも変わらないから）", "一概にはいえない（固定費と変動費の割合によって、大小が入れ替わるから）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "直接原価計算が、内部の管理に役立つ理由として最も適切なものは。",
+        options: ["売上高と営業利益の関係（損益分岐点など）がつかみやすく、作るだけで利益が増えて見えることもないから", "外部に公表する財務諸表として、固定費の調整をしなくても、そのまま使うことができるから", "固定費を製品に配る必要がないので、製品1個あたりの原価が必ず実際より安く計算されるから", "売れ残りが出ても在庫の金額が変わらないので、月末の棚卸をしなくて済むようになるから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】固定製造原価は、製品に入れず、その月の費用（損益）へ直接流れる。売れ残りがあると、直接原価計算の営業利益は全部原価計算より小さくなる。
+【なぜ】ひとことで：直接原価計算は「売れた分のもうけ（限界利益）から、その月の固定費を全部引く」。在庫に固定費を残さないので、利益が売上高に素直に連動する。
+・全部原価計算では、固定費も製品の原価に入るので、売れ残った製品の中に固定費の一部が入ったまま次期へ繰り越されます。その分、当期の費用が小さくなります。
+・直接原価計算では、固定費は全額その月の費用です。だから、作りすぎて在庫が増えても利益は増えません。
+・外部に公表する財務諸表は全部原価計算なので、直接原価計算の利益を使うときは「固定費調整」（在庫に含まれる固定費の増減を足し引き）をします。
+【つまずき】固定費調整の向きは、全部原価計算の利益＝直接原価計算の利益＋期末在庫の固定費－期首在庫の固定費。計算問題で期首・期末を逆にしないこと。
+【根拠】原価計算基準 三〇（総合原価計算における直接原価計算）。`,
+  },
+  {
+    id: "G102",
+    category: "原価計算",
+    topic: "原価の範囲（非原価項目）",
+    scene: "製造業の会社で、当月、次の支出・損失があった。①工場の機械を買うために借りたお金の利息 ②工場の火災で焼けた材料の損失 ③工場の事務を担当する社員の給料",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "このうち、製品の原価にするものはどれですか。",
+        options: ["③だけ", "①と③", "②と③", "①・②・③のすべて"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "①の利息を製品の原価にしないのはなぜですか。",
+        options: ["製品を作る活動ではなく、お金を集める活動（財務活動）にかかる費用だから", "利息は毎月の金額が変わるので、製品の原価として安定しないから", "借入金は本社が管理しているので、工場の原価には入らないから", "利息は、税金の計算で費用として認められないことが多いから"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "②の火災による損失（金額が大きい）は、損益計算書のどこに表示しますか。",
+        options: ["特別損失", "売上原価", "販売費及び一般管理費", "営業外費用"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】原価にするのは③だけ。①は財務活動の費用（営業外費用）、②は異常な原因による損失（臨時・多額なので特別損失）で、どちらも非原価項目。
+【なぜ】ひとことで：原価は「製品を作り、売るために、ふつうに使ったもの」。お金の集め方の費用と、ふつうでない損失は入らない。
+・工場の事務員の給料は、製造のための費用（間接労務費）なので、製造間接費として製品の原価に入ります。
+・借入金の利息は、同じ製品を自己資金で作っても借入れで作っても変わらないはずの製品の原価を、資金の集め方で変えてしまうので入れません。
+・火災・盗難・異常な仕損などは、ふつうの製造では起きないので入れません。
+【つまずき】非原価項目の4つの分類：①経営目的に関連しないもの（支払利息・投資資産の費用など）、②異常な状態を原因とするもの（火災・異常な仕損など）、③税法上とくに認められている損金算入項目、④その他の利益剰余金に課する項目。
+【根拠】原価計算基準 三（原価の本質）、五（非原価項目）。`,
+  },
+  {
+    id: "G103",
+    category: "原価計算",
+    topic: "原価差異の処理（予定価格が不適当な場合）",
+    scene: "材料の予定価格の設定を誤り、実際の値段と大きくかけ離れていた。そのため、当期の材料消費価格差異（不利差異）が非常に大きくなった（比較的多額）。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "この差異の処理として、原価計算基準の考え方に合うものは。",
+        options: ["当期の売上原価と、期末の棚卸資産（製品・仕掛品など）に配賦する", "原則どおり、全額を当期の売上原価に加える", "全額を非原価項目として、特別損失にする", "全額を次期に繰り越し、次期の原価差異と相殺する"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "そう処理する理由は。",
+        options: ["予定価格が不適当だと在庫の金額も実際から大きくずれるので、在庫の分も実際の原価に近づける必要があるから", "差異が大きいと売上原価が増えすぎるので、利益を守るために、差異の一部を在庫へ移しておくから", "差異を売上原価に入れると、税金の計算と合わなくなるので、税務の扱いに合わせる必要があるから", "期末の棚卸資産は時価で評価し直すので、その評価の調整として差異を使うことができるから"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "全額を売上原価に加えた場合と比べて、配賦した場合の次の金額はどうなりますか。",
+        rows: ["当期の売上原価", "当期の営業利益", "期末の製品・仕掛品の金額"],
+        answer: ["減る", "増える", "増える"],
+      },
+    ],
+    explanation: `【結論】予定価格が不適当で比較的多額の差異は、当期の売上原価と期末の棚卸資産に配賦する。在庫に配った分だけ、当期の売上原価は小さく、営業利益と期末在庫は大きくなる。
+【なぜ】ひとことで：差異は「予定と実際のずれ」。ふつうは小さいので売上原価でまとめて直すが、予定そのものが大きく外れていたら、在庫の金額も直さないと実際の原価からずれたままになる。
+・原則：原価差異は当年度の売上原価に賦課します。
+・例外：予定価格などが不適当で比較的多額のときは、売上原価と期末の棚卸資産に配賦します。
+・異常な状態による差異は、非原価項目として処理します。
+【つまずき】「多額」だけでは配賦しません。「予定価格等が不適当なため」という原因とセットで判断します。材料受入価格差異は、払出高と期末の材料に配賦する点も別に覚えます。
+【根拠】原価計算基準 四七（原価差異の会計処理）。`,
+  },
+  {
+    id: "G104",
+    category: "原価計算",
+    topic: "CVP分析（変動費と固定費）",
+    scene: "ある工場では、工員に「作った個数×1個あたりの単価」で賃金を払っている（出来高払い）。工場長には毎月同じ額の給料を払っている。来月は、生産・販売量が今月の2倍になる見込みである。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "来月、それぞれの費用の総額はどうなりますか。",
+        options: ["出来高払いの賃金はほぼ2倍になり、工場長の給料は変わらない", "出来高払いの賃金も、工場長の給料も、ほぼ2倍になる", "出来高払いの賃金も、工場長の給料も、変わらない", "出来高払いの賃金は変わらず、工場長の給料はほぼ2倍になる"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "販売量が2倍になったとき、次はどうなりますか（販売単価・1個あたりの変動費は変わらない）。",
+        rows: ["1個あたりの変動費", "1個あたりの固定費", "営業利益"],
+        answer: ["変わらない", "減る", "増える"],
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "固定費の割合が大きい会社ほど、販売量が増えたときに利益が大きく増えるのはなぜですか。",
+        options: ["売上の増加分から変動費を引いた限界利益が、固定費が増えない分ほぼそのまま利益の増加になるから", "固定費は販売量が増えると総額そのものが自動的に減るので、その分だけ利益が増えるから", "販売量が増えると販売単価も上がるので、売上高が販売量の伸び以上に増えるから", "固定費の割合が大きい会社は変動費率が必ず高いので、売上が増えると利益率も上がるから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】出来高払いの賃金は変動費（販売量に比例）、工場長の給料は固定費（一定）。販売量が増えると、1個あたりの固定費は下がり、営業利益は増える。
+【なぜ】ひとことで：CVP分析の出発点は「費用を、量に比例する変動費と、量に関係ない固定費に分ける」こと。そうすると、売上がいくら増えれば利益がいくら増えるかが計算できる。
+・総額で見ると、変動費は量に比例し、固定費は一定です。1個あたりで見ると逆に、変動費は一定、固定費は量が増えるほど下がります。
+・営業利益＝売上高×限界利益率－固定費。固定費の割合が大きいほど限界利益率が高く、売上の増減で利益が大きく動きます（経営レバレッジ）。
+【つまずき】計算問題で、固定費の配賦額を含んだ「1個あたりの製造原価」を使って利益を予測しないこと。販売量が変わると、1個あたりの固定費も変わってしまいます。
+【根拠】会計基準ではなく、管理会計の考え方（CVP分析）。`,
+  },
+  {
+    id: "G105",
+    category: "原価計算",
+    topic: "業務的意思決定（特別注文）",
+    scene: "工場には生産能力の余裕がある。ある得意先から、通常より安い単価で1,000個の注文の打診があった。製品1個あたりの原価は、材料費などの変動費600円と、工場の固定費の配賦額400円の合計1,000円。打診された単価は800円。注文を受けても、工場の固定費の総額は変わらず、通常の販売にも影響しない。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "この注文を受けるかどうかを判断するとき、1個あたりで比べるべき金額はどれですか。",
+        options: ["単価800円と、変動費600円", "単価800円と、原価1, 000円", "単価800円と、固定費の配賦額400円", "原価1, 000円と、変動費600円"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "注文を受けると、受けない場合と比べて次の金額はどうなりますか。",
+        rows: ["売上高", "固定費の総額", "営業利益"],
+        answer: ["増える", "変わらない", "増える"],
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "固定費の配賦額400円を判断に入れないのはなぜですか。",
+        options: ["注文を受けても受けなくても総額が変わらない（差額が出ない）ので、判断に影響しないから", "固定費は製品の原価ではないので、どんな判断のときも計算に入れる必要がないから", "配賦額は概算にすぎず正確ではないので、判断に使うと結論を誤るおそれがあるから", "固定費は過去にすでに支払い済みなので、これから先は二度と発生しないから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】比べるのは単価800円と変動費600円。受けると、1個あたり200円×1,000個＝20万円、営業利益が増える。
+【なぜ】ひとことで：意思決定は「案によって変わる金額（差額原価・差額収益）」だけで比べる。変わらない固定費の配賦額は、計算に入れると判断を誤る。
+・「原価1,000円より安い800円で売るのは損」と考えがちですが、固定費の400円は、注文を受けなくても発生します。
+・受けて増えるのは、売上高（800円）と変動費（600円）だけなので、差額の200円がそのまま利益の増加です。
+・ただし、生産能力に余裕がない（通常の販売を減らす）なら、失う利益（機会原価）も比べます（G106）。
+【つまずき】計算問題では、「固定費は変わらない」「通常の販売に影響しない」「追加の設備が要る」などの条件を確かめてから、差額だけを拾います。
+【根拠】会計基準ではなく、管理会計の考え方（差額原価収益分析）。`,
+  },
+  {
+    id: "G106",
+    category: "原価計算",
+    topic: "業務的意思決定（機会原価）",
+    scene: "工場はフル稼働しており、新しい注文を受けるには、今つくっている製品Aの生産を減らすしかない。新しい注文の限界利益は合計50万円、そのために減らす製品Aの限界利益は合計60万円である。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "新しい注文を受けるかどうかの判断で、製品Aの減る限界利益60万円は何にあたりますか。",
+        options: ["注文を受けることであきらめる利益（機会原価）", "注文を受けたときに実際に支払う費用（支出原価）", "過去にすでに発生した費用（埋没原価）", "判断に関係のない費用（無関連原価）"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "判断はどうなりますか。",
+        options: ["受けない（受けると、全体の利益が10万円減る）", "受ける（新しい注文で、利益が50万円増える）", "受ける（製品Aの売上は、あとで回復するので影響はない）", "どちらでも同じ（利益の合計は変わらない）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "機会原価は帳簿に記録されないのに、判断には入れるのはなぜですか。",
+        options: ["お金の支出はなくても、ある案を選ぶとほかの案の利益を失うので、その分も選んだことのコストになるから", "帳簿に記録しない費用を判断に入れておかないと、税金の計算が実際と合わなくなってしまうから", "機会原価は、その案を実行した翌期に、必ず費用として帳簿に記録されることになるから", "機会原価は固定費の一種なので、どんな意思決定にも必ず含める決まりになっているから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】60万円は機会原価。受けると50万円を得て60万円を失うので、全体で10万円不利。受けない。
+【なぜ】ひとことで：生産能力に余裕がないときは、「新しく得るもの」と「そのためにあきらめるもの」を比べる。あきらめる利益が機会原価。
+・機会原価は、実際にお金が出ていくわけではないので帳簿には出ませんが、選択によって失う利益なので、意思決定では原価として扱います。
+・余裕がある場合（G105）は、あきらめるものがないので、機会原価はゼロです。
+・制約のある資源（機械時間など）をどの製品に使うかの問題では、「制約1単位あたりの限界利益」で比べます。
+【つまずき】計算問題で、フル稼働かどうか（遊休能力の有無）を最初に確かめます。フル稼働なのに機会原価を落とすと、受けるべきでない注文を受ける結論になります。
+【根拠】会計基準ではなく、管理会計の考え方（機会原価）。`,
+  },
+  {
+    id: "G107",
+    category: "原価計算",
+    topic: "設備投資の意思決定（タックス・シールド）",
+    scene: "新しい機械を買う案を検討している。機械を使うと、毎年の現金支出（人件費など）が減る。また、機械の減価償却費が毎年発生する。法人税等の税率は30％で、会社は毎年黒字である。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "減価償却費は、毎年のキャッシュ・フロー（現金の出入り）にどう影響しますか。",
+        options: ["減価償却費そのものは現金の支出ではないが、費用になる分だけ税金が減り、その分キャッシュ・フローが増える", "減価償却費の金額と同じだけ、毎年、機械の代金として現金が出ていくので、キャッシュ・フローが減る", "減価償却費は現金の支出ではないので、キャッシュ・フローにも税金の額にも、まったく影響しない", "減価償却費の金額と同じだけ、毎年、機械から生まれる現金が入ってくるので、キャッシュ・フローが増える"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "ほかの条件が同じで、減価償却費が100万円多いと、次の金額はどうなりますか。",
+        rows: ["税引前利益", "法人税等", "税引後のキャッシュ・フロー"],
+        answer: ["減る", "減る", "増える"],
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "設備投資の判断で、会計上の利益ではなくキャッシュ・フローを使うのはなぜですか。",
+        options: ["投資の採算は、いつ・いくら現金が出入りするかで決まり、お金の時間価値を反映できるのも現金の動きだから", "会計上の利益は税務署に提出するための数字なので、会社の内部での判断に使うことはできないから", "キャッシュ・フローは会計上の利益より必ず大きくなるので、投資案を有利に評価できるから", "減価償却の方法を会社が自由に選べないので、会計上の利益は正しく計算できないから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】減価償却費は現金の支出ではないが、税金を減らす。100万円多いと、税引前利益と法人税等（30万円）は減り、税引後のキャッシュ・フローは30万円増える。
+【なぜ】ひとことで：税引後のキャッシュ・フロー＝現金で増える利益×(1－税率)＋減価償却費×税率。後ろの部分が「タックス・シールド（節税効果）」。
+・機械の代金は、買ったときに一度出ていくだけです。その後の減価償却費は、帳簿上の費用で、現金は出ていきません。
+・それでも費用なので、税金の計算では所得を減らし、その分の税金が減ります。税金は現金で払うので、キャッシュ・フローが増えます。
+・設備投資の判断は、正味現在価値法など、現金の動きを時間価値で割り引いて比べます。
+【つまずき】計算問題で、減価償却費をキャッシュ・アウトフローとして引かないこと（投資額と二重になります）。また、赤字で税金がかからない場合はタックス・シールドが生じない点にも注意します。
+【根拠】会計基準ではなく、管理会計の考え方（設備投資の経済性計算）。`,
+  },
+  {
+    id: "G108",
+    category: "原価計算",
+    topic: "製造間接費の差異分析（操業度差異）",
+    scene: "製造間接費を予定配賦している（固定費は、年間の基準操業度をもとに配賦率を決めている）。当月は受注が少なく、工場の機械を動かした時間が、予定していた基準操業度を大きく下回った。費用の使い方には、無駄も節約もなかった（予算どおり）。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "このとき、主に出る差異は何ですか。",
+        options: ["操業度差異（不利）", "予算差異（不利）", "予算差異（有利）", "差異は出ない"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "その差異が出るのはなぜですか。",
+        options: ["固定費は操業度が下がっても減らないのに、製品には動かした時間×固定費率でしか配られず、配りきれないから", "機械をあまり動かさなかったことで変動費の使い方が乱れ、実際の費用が予算を上回ってしまったから", "予定配賦率を高く設定しすぎていたので、製品に製造間接費を配りすぎる結果になったから", "機械を動かした時間が少ないと、変動費の1時間あたりの単価が上がるので、費用が増えるから"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "この差異の責任は、主にどこにあると考えますか。",
+        options: ["工場の現場ではなく、受注や生産計画を決める部門（販売部門・経営者）", "工場で機械を動かして作業をしている、現場の工員や職長", "材料を買う値段や数量を決めている、購買部門の担当者", "予定配賦率や基準操業度を計算した、経理部門の担当者"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】操業度差異（不利）が出る。固定費を配りきれなかった分で、受注・生産計画の問題なので、工場の現場の責任ではない。
+【なぜ】ひとことで：固定費は「工場の能力を持っている費用」。能力を使いきれなかった（遊休）分が操業度差異。
+・予算差異は「その操業度なら本来いくらで済んだか（予算許容額）」と実際の費用の差で、費用の使い方の良し悪しを表します。今回は予算どおりなので出ません。
+・操業度差異は「実際の操業度」と「基準操業度」の差×固定費率で、能力の遊休を表します。
+・工場の現場は受注量を決められないので、操業度差異は現場の業績評価から外します（管理不能差異）。
+【つまずき】計算問題では、予算差異＝予算許容額－実際発生額、操業度差異＝(実際操業度－基準操業度)×固定費率。シュラッター図（固定費の線と配賦の線）を描くと向きを取り違えません。
+【根拠】原価計算基準 四六（標準原価計算制度における原価差異）。`,
+  },
+  {
+    id: "G109",
+    category: "原価計算",
+    topic: "活動基準原価計算（ABC）",
+    scene: "少量多品種の製品Xと、大量生産の製品Yを作っている。機械の段取り替え（作る製品を切り替える準備作業）の費用は、これまで直接作業時間で製品に配っていた。段取り替えの回数は製品Xが多く、製品Yは少ない。直接作業時間は製品Yのほうがずっと多い。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "これまでの方法だと、製品Xの原価はどうなっていた可能性が高いですか。",
+        options: ["段取りの手間が多くかかっているのに、その分が十分に配られず、安く計算されていた", "段取りの手間に比べて費用が多く配られすぎて、高く計算されていた", "段取りの費用は製品の個数に比例するので、正しく計算されていた", "段取りの費用は製品の原価に含まれておらず、原価の計算に影響していなかった"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "活動基準原価計算（ABC）では、段取り替えの費用をどの基準で配りますか。",
+        options: ["段取り替えの回数（活動の量）", "製品ごとの直接作業時間", "製品ごとの生産量（個数）", "製品ごとの売上高の金額"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "ABCに変えると、次の金額はどうなりますか。",
+        rows: ["製品Xの1個あたりの原価", "製品Yの1個あたりの原価", "会社全体の製造間接費の総額"],
+        answer: ["増える", "減る", "変わらない"],
+      },
+    ],
+    explanation: `【結論】段取りの費用は段取りの回数で配る。製品Xの原価は上がり、製品Yの原価は下がる。会社全体の製造間接費の総額は変わらない。
+【なぜ】ひとことで：ABCは「費用を生む原因（活動）」ごとに費用を集め、その活動をどれだけ使ったか（コスト・ドライバー）で製品に配る。
+・段取りの費用は、作業時間ではなく段取りの回数に応じて発生します。作業時間で配ると、作業時間の長い大量生産品（Y）に多く配られ、手間のかかる少量品（X）が安く見えます。
+・その結果、少量品は利益が出ているように見えて実は赤字、ということが起こります。ABCは製品ごとの採算を正しく見せるのに役立ちます。
+・配り方を変えるだけなので、会社全体の費用の総額は変わりません。
+【つまずき】計算問題では、活動ごとに「活動の費用÷活動の総量（回数・時間など）」でドライバー単価を出し、製品ごとの活動量を掛けます。
+【根拠】会計基準ではなく、管理会計の考え方（活動基準原価計算）。`,
+  },
+  {
+    id: "G110",
+    category: "原価計算",
+    topic: "品質原価計算",
+    scene: "品質の問題で、出荷後のクレームと返品が増えている。対策として、従業員の品質教育と、設計段階での見直しにお金をかけることにした。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "品質教育と設計の見直しの費用は、品質原価のどれにあたりますか。",
+        options: ["予防原価", "評価原価", "内部失敗原価", "外部失敗原価"],
+        answer: 1,
+      },
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "出荷後のクレーム対応・返品の費用は、どれにあたりますか。",
+        options: ["外部失敗原価", "内部失敗原価", "評価原価", "予防原価"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "対策がうまくいったとき、一般にどう動くと考えますか。",
+        rows: ["予防原価", "外部失敗原価", "品質原価の合計"],
+        answer: ["増える", "減る", "減る"],
+      },
+    ],
+    explanation: `【結論】品質教育・設計の見直しは予防原価、出荷後のクレーム・返品は外部失敗原価。予防に使うと失敗原価が大きく減り、合計も減ることが多い。
+【なぜ】ひとことで：品質原価は「先に使うお金（予防・評価）」と「失敗した後に払うお金（内部失敗・外部失敗）」。先に使うほど、後で払うお金が減る。
+・予防原価：不良を作らないための費用（教育・設計・工程の改善）。
+・評価原価：不良を見つけるための費用（受入検査・製品検査）。
+・内部失敗原価：出荷前に見つかった不良の費用（手直し・廃棄）。
+・外部失敗原価：出荷後に見つかった不良の費用（クレーム対応・返品・信用の低下）。
+【つまずき】予防原価と評価原価を合わせて「適合原価」、失敗原価を「不適合原価」と呼びます。計算問題では、分類を取り違えると合計が合っていても各区分の金額が違ってきます。
+【根拠】会計基準ではなく、管理会計の考え方（品質原価計算・PAFアプローチ）。`,
+  },
+  {
+    id: "G111",
+    category: "原価計算",
+    topic: "原価企画",
+    scene: "新製品を開発している。市場調査から、売れる値段は1台5万円と見込んだ。会社として、1台あたり1万円の利益が欲しい。今の設計・技術のままだと、1台4.5万円かかる見込みである。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "許容原価（市場から逆算して許される原価）はいくらですか。",
+        options: ["4万円（5万円－1万円）", "4.5万円（今の見込み）", "5万円（売れる値段）", "0.5万円（見込みとの差）"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "原価企画では、今の見込み4.5万円との差の0.5万円をどうしますか。",
+        options: ["設計・開発の段階で、機能や部品を見直すなどして、下げる目標にする", "売値を5.5万円に上げて、差の0.5万円を価格で吸収する", "量産を始めてから、工場の現場の努力で少しずつ下げていく", "欲しい利益を0.5万円減らして、今の見込みのまま受け入れる"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "原価企画を、量産前の設計・開発の段階で行うのはなぜですか。",
+        options: ["製品の原価の大部分は設計の段階で決まり、量産後に下げられる余地は小さいから", "量産が始まると、原価計算基準の規制を受けて原価を変えられなくなるから", "設計段階でかかる費用は、研究開発費として全額その期の費用になるから", "量産が始まると材料の値段が固定され、それ以上は交渉できなくなるから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】許容原価は4万円。今の見込み（成行原価）4.5万円との差0.5万円を、設計・開発段階で詰める（目標原価を決めて作り込む）。
+【なぜ】ひとことで：原価企画は「いくらで作れるか」ではなく「いくらで作らなければならないか」から始める。そして、原価が決まってしまう設計の段階で作り込む。
+・許容原価＝予定販売価格－目標利益（市場から逆算）。成行原価＝今の技術のまま積み上げた原価。目標原価＝両者をすり合わせて決める、実際にめざす原価。
+・材料・部品・工程の多くは設計図で決まるので、量産が始まってからの改善（原価改善）で下げられる幅は小さくなります。
+・機能と原価の関係を見直す手法として、VE（価値工学）を使います。
+【つまずき】原価企画は「量産前」、原価改善・標準原価計算による原価管理は「量産後」。段階の違いが問われます。
+【根拠】会計基準ではなく、管理会計の考え方（原価企画）。`,
+  },
+  {
+    id: "G112",
+    category: "原価計算",
+    topic: "振替価格（事業部間の取引）",
+    scene: "部品を作るA事業部には、余っている生産能力がある。B事業部はその部品を外部から1個1,000円で買っている。A事業部がこの部品を作るときの変動費は1個600円（固定費は増えない）。社内での売り買いの値段（振替価格）を1個1,100円にしたところ、B事業部は外部から買い続けた。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "会社全体で見ると、B事業部が外部から買い続けることは得ですか。",
+        options: ["損（社内で作れば1個600円で済むのに、外部に1, 000円払っているので、1個400円の損）", "得（社内の振替価格1, 100円より、外部の1, 000円のほうが安く買えているから）", "同じ（どちらから買っても、会社全体の利益には影響しないから）", "判断できない（A事業部の固定費の金額がわからないから）"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "この状況で、会社全体にとって望ましい振替価格の考え方として適切なものは。",
+        options: ["余っている能力があるので、変動費（600円）以上、外部の値段（1, 000円）以下の範囲で決める", "A事業部の全部原価（固定費の配賦額を含む）に、一定の利益を上乗せした値段で決める", "外部の値段より必ず高くして、A事業部の利益を確保し、事業部長のやる気を高める", "振替価格は社内の取引なので会社全体の利益に影響せず、どの値段に決めてもよい"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "振替価格を800円にして、B事業部が社内から同じ数量を買うようになると、次はどうなりますか。",
+        rows: ["A事業部の利益", "B事業部の利益", "会社全体の利益"],
+        answer: ["増える", "増える", "増える"],
+      },
+    ],
+    explanation: `【結論】会社全体では1個400円の損。余っている能力があるなら、振替価格は600円〜1,000円の範囲で決めると、両事業部とも社内で取引したくなり、全体の利益も増える。
+【なぜ】ひとことで：振替価格は「社内の利益をどちらの事業部に置くか」を決める値段。会社全体の利益は変えないが、各事業部の判断を通じて、全体の利益を左右する。
+・1,100円では、B事業部にとって外部の1,000円のほうが安いので、外部から買います。会社全体では、600円で作れる物に1,000円払っていることになります。
+・800円なら、A事業部は1個200円の利益、B事業部は1個200円の節約、会社全体では1個400円の得になります。
+・A事業部に余裕がない（フル稼働）なら、社内に回すと外部への販売を失うので、市価基準が望ましくなります。
+【つまずき】計算問題では、供給する事業部に遊休能力があるかどうかで、望ましい振替価格（差額原価基準か市価基準か）が変わります。
+【根拠】会計基準ではなく、管理会計の考え方（振替価格）。`,
+  },
+  {
+    id: "G113",
+    category: "原価計算",
+    topic: "事業部の業績評価（管理可能性）",
+    scene: "事業部長の業績を評価する。事業部の損益には、本社が決めて負担させている本社の費用の配賦額と、本社が投資を決めた大型設備の減価償却費が含まれている。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "事業部長の評価に使う利益として、最も適切なものは。",
+        options: ["事業部長が自分で決められる収益と費用だけで計算した利益（管理可能利益）", "本社の費用の配賦額まで、すべて差し引いた後の事業部の利益", "事業部長の努力が最もよく表れる、事業部の売上高の伸び", "事業部長も会社の一員なので、会社全体の営業利益"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "その理由は。",
+        options: ["本人が決められない費用で評価すると、努力と関係ない理由で評価が上下し、正しく動機づけられないから", "本社の費用の配賦額は金額が小さいので、評価から外しても結果はほとんど変わらないから", "本社の費用を含めると、どの事業部の利益も必ずマイナスになってしまい、比べられないから", "税金の計算では、本社の費用は事業部の費用として認められず、合わなくなるから"],
+        answer: 1,
+      },
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "一方、事業部そのものを続けるかどうかを判断するときは、本社が投資を決めた設備の減価償却費も含めて考えます。なぜですか。",
+        options: ["その事業部のために発生している費用なので、事業部の採算を見るには負担させる必要があるから", "減価償却費は、どんな場合でも本社の費用の配賦額より大きくなるので、必ず含めるべきだから", "事業部長の評価と事業部の評価には、同じ利益を使わなければならない決まりがあるから", "減価償却費は毎年現金で支払う費用なので、事業部の資金の動きを見るのに欠かせないから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】事業部長の評価は管理可能利益（本人が決められるものだけ）。事業部の存続の判断は、事業部のために発生した費用（本社が決めた設備の費用も）を含めた利益（事業部貢献利益）。
+【なぜ】ひとことで：「人」を評価するときは、その人が動かせるものだけで測る。「事業」を評価するときは、その事業のためにかかったものを全部含める。
+・管理可能性の原則：管理できない費用で評価すると、本人の努力が評価に反映されず、意欲を損ないます。
+・事業部の採算：やめれば避けられる費用、その事業部のために発生した費用は、事業部が負担すべきものです。
+・本社の費用の配賦額は、事業部があってもなくても総額が変わらないので、どちらの評価にも原則として含めません。
+【つまずき】計算問題では「管理可能固定費」と「管理不能な個別固定費」と「共通固定費（本社費）」を区別して、段階的な利益を出します。
+【根拠】会計基準ではなく、管理会計の考え方（事業部の業績評価）。`,
+  },
+  {
+    id: "G114",
+    category: "原価計算",
+    topic: "ライフサイクル・コスティング",
+    scene: "医療機器を2つの候補から選ぶ。機器Aは購入価格が安いが、保守料と消耗品代が高い。機器Bは購入価格が高いが、保守料と消耗品代が安い。どちらも7年使う予定である。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "比べるべき金額は何ですか。",
+        options: ["購入から廃棄までの7年間にかかる費用の合計（ライフサイクル・コスト）", "購入するときに支払う価格（いちばん大きな支出だから）", "1年目にかかる保守料と消耗品代（毎年同じだから）", "毎年の減価償却費の金額（会計上の費用だから）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "購入価格だけで比べると、どんな問題がありますか。",
+        options: ["使っている間の費用が見えず、合計では高くつく機器を選んでしまうおそれがある", "購入価格は税金の計算に使えないので、会計上の判断の材料として認められていない", "購入価格は年によって変わるので、比べるたびに結論が変わってしまう", "購入価格は埋没原価なので、意思決定では比べてはいけない金額である"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "7年という長い期間で比べるとき、さらに考えるとよいことは何ですか。",
+        options: ["お金の時間価値（将来の支出を、割引率で現在の価値に直して比べること）", "機器の帳簿上の金額を、毎年の時価で評価し直すこと", "前に使っていた機器を買ったときの値段（取得原価）", "機器を買った年の、会社全体の売上高の大きさ"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】購入から廃棄までの費用の合計（ライフサイクル・コスト）で比べる。期間が長いなら、将来の支出は現在価値に割り引いて比べる。
+【なぜ】ひとことで：買う値段は費用の一部にすぎない。使う間の費用まで含めた「一生分の費用」で比べないと、安物買いの銭失いになる。
+・購入価格（取得コスト）だけでなく、運用・保守・消耗品・廃棄の費用まで含めます。
+・7年先の支出と今の支出は価値が違うので、割引率で現在価値に直すと、より正確に比べられます。
+・作る側（メーカー）にとっても、使う人の費用まで考えた製品設計が競争力になります。
+【つまずき】計算問題では、購入価格と毎年の費用の合計を比べます。現在価値で比べる指示があれば、毎年の費用に年金現価係数を掛けます。
+【根拠】会計基準ではなく、管理会計の考え方（ライフサイクル・コスティング）。`,
+  },
+  {
+    id: "G115",
+    category: "原価計算",
+    topic: "総合原価計算（仕損の負担関係）",
+    scene: "総合原価計算で、工程の途中（加工が60％進んだ所）で、ふだんの作業でも起きる程度の不良品が出る。月末に残っている作りかけの製品は、加工が40％まで進んでいる。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "月末の作りかけの製品は、不良品が出る所（60％）を通過していますか。",
+        options: ["通過していない（40％までしか進んでいないので、60％の所に達していない）", "通過している（作りかけの製品も、工程に入った時点で不良の影響を受けている）", "通過していない（不良品は、工程の最後でしか見つからないから）", "判断できない（不良品の数量がわからないから）"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "では、不良品の原価（正常な仕損の費用）は、誰が負担しますか。",
+        options: ["完成品だけ", "完成品と、月末の作りかけの製品の両方", "月末の作りかけの製品だけ", "誰も負担しない（原価にしない）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "その理由は何ですか。",
+        options: ["月末の作りかけの製品は、まだ不良品が出る所まで加工されておらず、良品を作るための犠牲の恩恵を受けていないから", "完成品のほうが数量が多いので、不良品の原価も数量の多い完成品にまとめて負担させるのが簡単だから", "作りかけの製品は月末に原価を計算しない決まりなので、不良品の原価を負担させることができないから", "不良品の原価は、どの位置で不良品が出たとしても、必ず完成品だけが負担する決まりになっているから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】月末の作りかけの製品（40％）は不良品が出る所（60％）を通過していないので、正常な仕損の費用は完成品だけが負担する。
+【なぜ】ひとことで：正常な仕損の費用は「良品を作るために避けられない犠牲」。その犠牲が出る所を通過した物（＝恩恵を受けた物）が負担する。
+・月末の作りかけの製品の進み具合と、仕損が出る位置を比べます。
+・進み具合が仕損の位置を超えていれば、完成品と月末の作りかけの製品の両方が負担します（度外視法なら、仕損の数量を除いて按分するだけで自然にそうなる）。
+・超えていなければ、完成品だけが負担します。
+・異常な仕損は、誰も負担せず非原価項目にします。
+【つまずき】計算問題では「月末仕掛品の進捗度」と「仕損の発生点」を最初に比べます。発生点が不明（工程を通じて平均的に発生）なら、両者負担として扱うのが一般的です。
+【根拠】原価計算基準 二七（仕損及び減損の処理）。`,
+  },
+  {
+    id: "C101",
+    category: "商業簿記",
+    topic: "収益認識（本人と代理人）",
+    scene: "当社は、ネット上の商店街（モール）を運営している。出店者の商品が売れると、客から代金1万円を受け取り、手数料1千円を差し引いた9千円を出店者に支払う。商品の在庫は出店者が持ち、売値も出店者が決める。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "この取引で、当社は客に何を提供していますか。",
+        options: ["出店者の商品を売る場（仲介のサービス）であり、商品そのものではない", "商品そのもの（当社がいったん仕入れて、客に売っている）", "出店者に対する、売れるまでの間の資金の貸付け", "客に対する、商品が届かなかったときの代金の保証"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "当社の売上高（収益）はいくらですか。",
+        options: ["1千円（手数料の純額）", "1万円（客から受け取った総額）", "9千円（出店者に支払う額）", "0円（出店者の売上なので、当社は計上しない）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "そう判断する決め手として最も適切なものは。",
+        options: ["客に渡す前に当社が商品を支配しておらず（在庫を持たず、値段も決めない）、代理人にあたるから", "代金を客から受け取っているのは当社なので、当社が商品を売っているのと同じと考えられるから", "手数料の率が10％と低く、重要性が乏しいので、純額で計上することが認められているから", "ネット上の取引は、実際に商品を手渡ししないので、総額で計上することができないから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】当社は代理人なので、売上高は手数料の1千円（純額）。客から受け取る1万円のうち9千円は、出店者に渡すお金（預り金・未払金）。
+【なぜ】ひとことで：「自分の商品として売っている（本人）」なら総額、「売るのを手伝っているだけ（代理人）」なら手数料の分だけを売上にする。
+・決め手は、客に渡す前にその商品を当社が支配しているかどうかです。在庫を持っているか（在庫リスク）、値段を決められるか、客への約束の主な責任を負うか、などで判断します。
+・代理人なのに総額で計上すると、売上高が実態より何倍も大きく見えてしまいます。
+・代金を当社が受け取るかどうかは、決め手になりません。
+【つまずき】百貨店の消化仕入（売れた時点で仕入れたことにする取引）も、本人か代理人かの判断が問われる典型例です。計算問題では、純額で計上するときの仕訳（受け取った額と支払う額の差を手数料収入にする）を押さえます。
+【根拠】収益認識に関する会計基準の適用指針（企業会計基準適用指針第30号）（本人と代理人の区分。項番号は未確認）。`,
+  },
+  {
+    id: "C102",
+    category: "商業簿記",
+    topic: "収益認識（返品権付きの販売）",
+    scene: "商品を1個1万円で100個、現金で販売した（原価は1個6千円）。売った後30日以内なら返品できる約束で、過去の実績から5個は返品されると見込んでいる。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "販売したときに、売上高（収益）として計上する額は。",
+        options: ["95万円（返品が見込まれない分だけ）", "100万円（受け取った代金の全額）", "0円（返品の期限が過ぎるまで計上しない）", "5万円（返品が見込まれる分だけ）"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "返品が見込まれる5個分の代金5万円は、どう計上しますか。",
+        options: ["返金負債（将来、客にお金を返す義務）", "売上高（いったん全額を収益にしておく）", "前受金（まだ商品を渡していない分）", "返品調整引当金（費用を見越して計上する）"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "返品が見込まれる5個の原価3万円を、売上原価に含めず「返品資産」（戻ってくる商品の権利）にした。全部を売上原価にした場合と比べて、次の金額はどうなりますか。",
+        rows: ["売上原価", "総資産"],
+        answer: ["減る", "増える"],
+      },
+    ],
+    explanation: `【結論】売上高は95万円。返品が見込まれる5万円は返金負債。戻ってくる商品の原価3万円は返品資産にする。
+（借）現金 100万円／（貸）売上 95万円・返金負債 5万円、（借）売上原価 57万円・返品資産 3万円／（貸）商品 60万円
+【なぜ】ひとことで：返品される見込みの分は「売れた」とはいえない。売上は、返品されないと見込まれる分だけにする。
+・返品権付きの販売では、受け取る対価が返品によって変わる（変動対価）ので、返品されないと高い確度で見込める分だけを収益にします。
+・返品される分の代金は、客に返す義務なので負債（返金負債）です。
+・戻ってくる商品を受け取る権利は資産（返品資産）にします。
+・以前の「返品調整引当金」は、収益認識基準の適用で使わなくなりました。
+【つまずき】計算問題では、売上高・返金負債・売上原価・返品資産の4つを同時に計算します。返品資産は「戻ってくる商品の原価」で、売価ではありません。
+【根拠】収益認識に関する会計基準（企業会計基準第29号）（変動対価）、同適用指針（返品権付きの販売）（項番号は未確認）。`,
+  },
+  {
+    id: "C103",
+    category: "商業簿記",
+    topic: "収益認識（ポイント制度）",
+    scene: "当社の店では、商品を買った客に、次回の買い物で1ポイント1円として使えるポイントを付けている。当期に商品10万円を現金で販売し、1万ポイントを付けた（すべて使われると見込む）。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "客は、この10万円で何を手に入れていますか。",
+        options: ["商品と、将来の買い物での値引きの権利（ポイント）の2つ", "商品だけ（ポイントはおまけで、会計上の価値はない）", "ポイントだけ（商品の代金はポイントで払っている）", "商品と、将来の買い物で使える当社の割引株式"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "代金10万円のうち、ポイントに配分した分はどう計上しますか。",
+        options: ["契約負債（まだ果たしていない約束の分）", "売上高（販売した時点で収益にする）", "ポイント引当金（将来の費用を見越して計上する）", "販売促進費（費用としてその期に計上する）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "ポイントの分を、販売したときの収益にしないのはなぜですか。",
+        options: ["将来の値引きという約束（履行義務）をまだ果たしておらず、ポイントが使われたときに果たされるから", "ポイントは税金の計算で収益として扱われないので、会計でも税金に合わせる必要があるから", "ポイントは現金ではないので、現金を受け取ったときにしか収益にすることができないから", "ポイントには有効期限があり、期限が過ぎるまで使われる量がまったくわからないから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】客は「商品」と「ポイント」の2つを買っている。代金10万円を、商品とポイントの独立販売価格の比で配分し、ポイント分は契約負債にする。使われたときに収益にする。
+【なぜ】ひとことで：ポイントは「将来の値引きの約束」という別の商品。約束を果たすまでは、その分の代金は収益にせず、負債として持っておく。
+・1つの契約に複数の約束（履行義務）があるときは、取引価格を独立販売価格の比で配分します。
+・商品の分は渡したときに収益、ポイントの分は使われたとき（または失効したとき）に収益になります。
+・以前は、ポイントを費用として見積もる「ポイント引当金」が使われていましたが、収益認識基準では、収益を減らして契約負債にします。
+【つまずき】計算問題では「配分の比」に注意します。ポイントの独立販売価格は、使われる見込み（使用率）を反映して計算します。
+【根拠】収益認識に関する会計基準（企業会計基準第29号）（履行義務の識別・取引価格の配分）、同適用指針（追加の財又はサービスを取得するオプション）（項番号は未確認）。`,
+  },
+  {
+    id: "C104",
+    category: "商業簿記",
+    topic: "リース取引（借手）",
+    scene: "医療用のCT装置を、5年間のリース契約で使い始めた。5年間は途中で解約できず、装置から得られる効果はほぼすべて当社が受け、修理費などのコストも当社が負担する。リース料は毎月払う。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "この取引の実態に近いのはどれですか。",
+        options: ["お金を借りて装置を買い、借りたお金をリース料として分割で返しているのと同じ", "装置を必要なときだけ借りて、使った分だけ使用料を払う、ふつうの賃貸借", "装置の修理や保守を、リース会社に任せる保守の契約", "装置の代金を前払いで支払い、5年後に引き取る売買の予約"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "契約を始めたときの処理として適切なものは。",
+        options: ["装置を資産（リース資産）に、将来のリース料の支払義務を負債（リース債務）に計上する", "何も計上せず、毎月のリース料を支払リース料（費用）として処理する", "5年分のリース料の合計を前払費用として計上し、毎月費用に振り替える", "装置を資産に計上し、相手の勘定はリース会社からの出資として資本金にする"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "ふつうの賃貸借として処理する場合と比べて、契約を始めたときの次の金額はどうなりますか。",
+        rows: ["総資産", "負債", "純資産"],
+        answer: ["増える", "増える", "変わらない"],
+      },
+    ],
+    explanation: `【結論】ファイナンス・リース取引。実態は「借入れで装置を買った」のと同じなので、リース資産とリース債務を計上する（売買処理）。
+【なぜ】ひとことで：契約の形（借りている）ではなく、実態（買ったのと同じ）で処理する。
+・解約できない（ノンキャンセラブル）、効果もコストもほぼすべて借手が持つ（フルペイアウト）なら、借手が実質的に装置を持っているのと同じです。
+・賃貸借として処理すると、実際には5年分の支払義務があるのに、貸借対照表に負債が出ません。
+・リース資産は減価償却し、リース料の支払いは、リース債務の返済と利息に分けて処理します。
+【つまずき】2024年9月に公表された新しいリース会計基準（企業会計基準第34号）では、借手はファイナンス・リースかどうかを区別せず、原則としてすべてのリースで使用権資産とリース負債を計上します（2027年4月1日以後に開始する事業年度から適用）。受験する年度の出題区分で、どちらの基準が範囲か確認してください。
+【実務】病院では医療機器のリースが多く、契約ごとにファイナンス・リースかどうかの判定（現在価値基準・経済的耐用年数基準）を行います。
+【根拠】リース取引に関する会計基準（企業会計基準第13号）、リースに関する会計基準（企業会計基準第34号）（項番号は未確認）。`,
+  },
+  {
+    id: "C105",
+    category: "商業簿記",
+    topic: "資産除去債務",
+    scene: "借りた土地に建物を建てた。契約で、建物を使い終わったら取り壊して土地を元に戻す義務がある。取り壊しには、20年後に1,000万円かかると見込まれる。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "建物を建てた時点で、当社にはどんな義務がありますか。",
+        options: ["20年後に建物を取り壊して土地を元に戻す義務が、契約によってすでにある", "20年後に取り壊すかどうかを決めるので、建てた時点ではまだ義務はない", "土地の持ち主に地代を払う義務だけで、取り壊しの義務は含まれていない", "取り壊しの費用を、毎年銀行に積み立てておく義務がある"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "建物を建てた時点の処理は。",
+        options: ["取り壊し費用の現在価値を負債（資産除去債務）に計上し、同じ額を建物の帳簿価額に加える", "何もしないで、実際に取り壊したときに、かかった費用をその期の費用にする", "取り壊し費用1, 000万円を、建てた期に引当金として一度に計上し、費用にする", "取り壊し費用の現在価値を、建てた期の特別損失として一度に計上する"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "負債と同じ額を、建物の帳簿価額に加えるのはなぜですか。",
+        options: ["取り壊し費用も建物を使うために避けられないコストなので、減価償却を通じて使う20年間に配分するため", "建物の帳簿価額を時価に近づけて、貸借対照表の資産を実態より大きく見せるため", "負債だけを計上すると借方の相手がなくなるので、とりあえず建物に加えておくため", "税金の計算では、取り壊し費用を建物の取得価額に必ず含めることになっているため"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】建てた時点で、取り壊し費用の現在価値を資産除去債務（負債）に計上し、同じ額を建物に加える。建物は減価償却で20年間に費用配分し、債務は時の経過で増やす（利息費用）。
+【なぜ】ひとことで：取り壊しの義務は、建てた時点で契約によってすでに生じている。その費用は、建物を使う20年間の費用として配分する。
+・将来の支出を、今の義務として負債に計上します。20年後の1,000万円を割り引いた現在価値で計上します。
+・同じ額を建物の取得原価に加えることで、取り壊し費用が減価償却を通じて使用期間に配分されます（資産負債の両建処理）。
+・毎期、割引の効果がなくなる分だけ債務を増やし、その分を費用（利息費用）にします。20年後には債務が1,000万円になります。
+【つまずき】計算問題では、毎期の費用が「建物の減価償却費（加えた分も含む）」と「利息費用（時の経過による債務の増加）」の2つになる点を押さえます。
+【根拠】資産除去債務に関する会計基準（企業会計基準第18号）（項番号は未確認）。`,
+  },
+  {
+    id: "C106",
+    category: "商業簿記",
+    topic: "固定資産の減損",
+    scene: "地方の店舗（土地・建物）は、近くに大型店ができて、毎年赤字が続いている。今後も売上の回復は見込めない。店舗の帳簿価額は1億円、この店舗から将来得られるお金の合計（割り引く前）は7千万円、今売れば6千万円、使い続けた場合の価値（割り引いた後）は5千万円。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "減損損失を計上すべきかの判定で、帳簿価額1億円と比べるのはどれですか。",
+        options: ["割り引く前の将来のお金の合計（7千万円）", "今売ったときの値段（6千万円）", "使い続けた場合の価値（5千万円）", "店舗を取得したときの値段"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "減損損失の額はいくらですか。",
+        options: ["4千万円（1億円－6千万円）", "3千万円（1億円－7千万円）", "5千万円（1億円－5千万円）", "1億円（帳簿価額の全額）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "回収できる額を、売る値段と使い続ける価値の「高いほう」にするのはなぜですか。",
+        options: ["会社は売るか使い続けるかの得なほうを選ぶはずなので、回収できる額は高いほうと考えるから", "低いほうを使うと、減損損失が大きくなりすぎて、会社の利益に与える影響が大きすぎるから", "売る値段と使い続ける価値のうち、高いほうが必ず市場の時価に近いと考えられるから", "税金の計算では、高いほうの金額を使うことになっているので、それに合わせるから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】割引前の将来キャッシュ・フロー（7千万円）＜帳簿価額（1億円）なので減損を認識し、回収可能価額（6千万円と5千万円の高いほう＝6千万円）まで下げる。減損損失は4千万円。
+【なぜ】ひとことで：判定は「割引前」で、確実に回収できないときだけ減損する。下げる先は「回収できる額」＝売るか使うかの得なほう。
+・認識（減損するかどうか）：割引前の将来キャッシュ・フローと比べます。割引前で比べるのは、時間価値まで含めると減損が多くなりすぎるので、回収できないことが相当確実な場合に限るためです。
+・測定（いくら下げるか）：回収可能価額＝正味売却価額（売る）と使用価値（使い続ける、割引後）の高いほう。
+・我が国の基準では、いったん計上した減損損失は戻し入れません。
+【つまずき】認識で使うのは割引前、測定で使う使用価値は割引後です。計算問題で取り違えやすい点です。
+【根拠】固定資産の減損に係る会計基準 二（減損損失の認識と測定）。`,
+  },
+  {
+    id: "C107",
+    category: "商業簿記",
+    topic: "社債（買入償還）",
+    scene: "3年前に、額面1億円の社債を額面より安い9,700万円で発行した（償還は5年後。差額は毎期少しずつ帳簿価額に加えている）。当期末、帳簿価額が9,880万円になった社債の全部を、市場から9,800万円で買い入れて消却した（利息は考えない）。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "社債の帳簿価額が毎期少しずつ増えているのはなぜですか。",
+        options: ["額面より安く発行した差額は実質的に利息なので、償還までの期間に配分して額面に近づけているから", "社債の市場での時価が毎期上がっているので、その値上がりを帳簿価額に反映しているから", "毎期の利息を現金で支払わずに、社債の元本に加えて最後にまとめて払うことにしているから", "社債を発行したときにかかった費用を、毎期少しずつ社債の帳簿価額に加えているから"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "買い入れて消却したときの損益は。",
+        options: ["社債償還益80万円（帳簿価額より安く買い入れた）", "社債償還損80万円（帳簿価額より高く買い入れた）", "社債償還益200万円（額面より安く買い入れた）", "損益は出ない（社債がなくなるだけ）"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "この買入償還によって、次の金額はどうなりますか。",
+        rows: ["負債", "当期純利益"],
+        answer: ["減る", "増える"],
+      },
+    ],
+    explanation: `【結論】（借）社債 9,880万円／（貸）現金 9,800万円・社債償還益 80万円。帳簿価額より安く買い入れたので償還益。
+【なぜ】ひとことで：比べるのは額面ではなく、その時点の帳簿価額（償却原価）。帳簿価額は「その時点で返すべき額」を表している。
+・額面より安く発行した差額（300万円）は、実質的に利息の前払いのようなものです。償還までの5年間に配分し（償却原価法）、帳簿価額を額面に近づけます。
+・3年たった時点の帳簿価額は9,880万円（年60万円ずつ増加）。これを9,800万円で消せたので、80万円得をしました。
+・額面1億円と比べて200万円の益、とするのは誤りです。
+【つまずき】期中に買入償還するときは、買入れの日までの償却額と経過利息を先に計上してから、帳簿価額と買入価額を比べます。
+【根拠】金融商品に関する会計基準（企業会計基準第10号）（社債の償却原価法。項番号は未確認）。`,
+  },
+  {
+    id: "C108",
+    category: "商業簿記",
+    topic: "貸倒引当金（債権の区分）",
+    scene: "期末の売掛金には、①ふつうの取引先への売掛金（過去の実績で2％が回収できない）と、②経営が悪化し、支払いが遅れている取引先への売掛金（担保で一部は回収できる見込み）がある。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "①と②の、回収できない額（貸倒見積高）の決め方は。",
+        options: ["①は過去の貸倒実績率で、②は債権ごとに担保などで回収できる額を差し引いて見積もる", "①も②も、過去の貸倒実績率（2％）をそのまま掛けて見積もる", "①も②も、債権ごとに相手の状況を調べて、1件ずつ見積もる", "①は見積もらず、回収の危ぶまれる②だけについて見積もる"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "②を過去の貸倒実績率で見積もらないのはなぜですか。",
+        options: ["個別に回収の見込みが悪くなっており、過去の平均的な率では回収できない額をとらえられないから", "②は金額が小さく重要性が乏しいので、実績率を使うまでもなく、ゼロとして扱えるから", "税法では、支払いが遅れている取引先への債権に実績率を使うことが禁止されているから", "担保がある債権は、どんな場合でも全額回収できるので、貸倒れにはならないから"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "期末に貸倒引当金を計上すると（前期末の残高はない）、次の金額はどうなりますか。",
+        rows: ["当期純利益", "売掛金そのものの帳簿の金額", "総資産（引当金を差し引いた後）"],
+        answer: ["減る", "変わらない", "減る"],
+      },
+    ],
+    explanation: `【結論】①一般債権は貸倒実績率法、②貸倒懸念債権は個別に見積もる（担保などの処分見込額を差し引く財務内容評価法など）。引当金を計上すると、利益と総資産（差し引き後）が減る。売掛金そのものの金額は変わらない。
+【なぜ】ひとことで：相手の状況が「ふつう」なら過去の平均で、「危ない」なら一件ずつ、回収できない額を見積もる。
+・債権は、一般債権・貸倒懸念債権・破産更生債権等の3つに分けて見積もります。
+・貸倒懸念債権は、担保や保証で回収できる額を差し引き、残りに相手の状況を考えた率を掛けるなどして見積もります（財務内容評価法）。将来のキャッシュ・フローを割り引く方法もあります。
+・貸倒引当金は、売掛金から差し引く評価勘定です。売掛金そのものを減らすわけではありません。
+【つまずき】計算問題では、債権を区分してから、区分ごとの方法で計算します。破産更生債権等は、担保などの処分見込額を差し引いた残りの全額が貸倒見積高です。
+【根拠】金融商品に関する会計基準（企業会計基準第10号）（貸倒見積高の算定。項番号は未確認）。`,
+  },
+  {
+    id: "C109",
+    category: "商業簿記",
+    topic: "外貨建取引（決算時の換算）",
+    scene: "商品を1万ドルで輸入し、代金は後日ドルで払う（買掛金）。取引した日の為替相場は1ドル150円。決算日には、その商品はまだ売れずに倉庫にあり、買掛金も払っていない。決算日の相場は1ドル160円。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "決算日に、決算日の相場で円の金額を直す（換算し直す）のはどれですか。",
+        options: ["買掛金だけ（将来ドルのお金で払う項目）", "商品だけ（倉庫に残っている物）", "買掛金と商品の両方", "どちらも直さない"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "買掛金を換算し直したときの処理は。",
+        options: ["為替差損10万円を計上し、買掛金を160万円にする", "為替差益10万円を計上し、買掛金を160万円にする", "為替差損10万円を計上し、商品を160万円にする", "損益は出さず、差額を純資産に計上して、買掛金を160万円にする"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "商品を決算日の相場で直さないのはなぜですか。",
+        options: ["商品はドルのお金で決済されるものではなく、取得したときの原価で評価する資産（非貨幣項目）だから", "商品は金額が小さく重要性が乏しいので、換算し直す手間に見合わず、取得時の相場のままにするから", "商品は売れたときに売上高と一緒に換算し直すので、決算日には換算し直す必要がないから", "商品の時価が取得したときより下がっていないので、評価を変える必要がないから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】買掛金だけを決算日の相場で換算し直す。（借）為替差損益 10万円／（貸）買掛金 10万円。商品は取得時の150万円のまま。
+【なぜ】ひとことで：将来ドルのお金で決済される項目（貨幣項目）は、決算日の相場で「今いくらの円で払う必要があるか」に直す。物（非貨幣項目）は、買ったときの原価のまま。
+・ドルが高くなった（150円→160円）ので、払うべき円が10万円増えました。その分が為替差損です。
+・商品は、円で150万円払って手に入れた物と同じで、為替が動いても取得原価は変わりません（時価が下がっていれば、収益性の低下として別に評価します）。
+【つまずき】前払金・前受金は、将来お金ではなく物やサービスで決済されるので、換算し直しません。計算問題では、科目ごとに貨幣項目か非貨幣項目かを最初に分けます。
+【根拠】外貨建取引等会計処理基準 一・2（決算時の処理）。`,
+  },
+  {
+    id: "C110",
+    category: "商業簿記",
+    topic: "連結（未実現利益の消去：親会社から子会社へ）",
+    scene: "親会社Pは、子会社S（Pが80％を所有）に、原価80万円の商品を100万円で売った。期末、Sはこの商品をまだ外部に売らずに持っている。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "グループ全体（連結）で見ると、この取引はどういうものですか。",
+        options: ["グループの中で商品を移しただけで、グループの外にはまだ売れていない", "PがSに売ったので、グループとして20万円の利益が出ている", "Sが商品を仕入れたので、グループとしての費用が100万円増えた", "Pが利益を出し、Sが同じ額の損をしたので、合わせると影響はない"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "連結で行う処理は。",
+        options: ["期末の商品に含まれる利益20万円を全額消し、商品を20万円減らす", "期末の商品に含まれる利益20万円のうち、Pの持分80％の16万円だけを消す", "それぞれの会社の帳簿が正しいので、連結では何もしない", "期末の商品に含まれる利益20万円を、非支配株主にも配分する"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "親会社から子会社へ売った場合（ダウンストリーム）、消した利益を非支配株主に負担させないのはなぜですか。",
+        options: ["利益を付けたのは親会社なので、消す利益は親会社の利益であり、子会社の非支配株主には関係ないから", "非支配株主の持分は20％と小さいので、重要性が乏しく、負担させる必要がないから", "子会社が付けた利益は連結で消さないので、非支配株主が負担する場面はもともとないから", "非支配株主には利益を配分しない決まりなので、どんな場合も負担させることはないから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】グループの外には売れていないので、期末の商品に含まれる利益20万円を全額消す。（借）売上原価 20万円／（貸）商品 20万円。親会社が付けた利益なので、非支配株主には負担させない。
+【なぜ】ひとことで：連結は「グループを1つの会社」とみる。会社の中で物を動かしても、利益は出ない。
+・Pの帳簿では20万円の利益、Sの帳簿では100万円の在庫ですが、グループとしては80万円の在庫が倉庫を移っただけです。
+・ダウンストリーム（親→子）：利益は親会社が付けたものなので、全額を消し、親会社株主が負担します。
+・アップストリーム（子→親）：利益は子会社が付けたものなので、全額を消したうえで、非支配株主の持分の分（この例なら20％）を非支配株主に負担させます。
+【つまずき】計算問題では「誰が売ったか（どちらが利益を付けたか）」を最初に確かめます。税効果を考える場合は、消した利益に繰延税金資産を計上します。
+【根拠】連結財務諸表に関する会計基準（企業会計基準第22号）（未実現損益の消去。項番号は未確認）。`,
+  },
+  {
+    id: "C111",
+    category: "商業簿記",
+    topic: "連結（非支配株主持分）",
+    scene: "親会社Pは、子会社Sの株式の70％を持っている。当期、Sは1,000万円の当期純利益を上げた（配当はない）。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "連結損益計算書では、Sの利益をどう扱いますか。",
+        options: ["1, 000万円をすべて連結の利益に含め、そのうち300万円を非支配株主に帰属する当期純利益として示す", "Pの持分にあたる700万円だけを連結の利益に含め、残りの300万円は連結には含めない", "1, 000万円をすべて親会社株主に帰属する当期純利益として示し、非支配株主には配分しない", "Sの利益は連結に含めず、Sから配当を受け取ったときに、Pの利益として計上する"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "Sの資産・負債や利益を、持分の70％ではなく100％取り込むのはなぜですか。",
+        options: ["Pは70％の株式でSの資産・負債の全体を支配しており、グループの規模や成果をまとめて示すため", "70％は過半数なので、残りの30％の持分は連結財務諸表では無視してよいことになっているため", "非支配株主の持分は、将来いずれPがすべて買い取ることになっているため", "税金の計算では、子会社の利益は全額を親会社の利益に合算することになっているため"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "Sの当期純利益1,000万円によって、連結貸借対照表の次の金額はどう変わりますか。",
+        rows: ["非支配株主持分", "利益剰余金（親会社株主の分）"],
+        answer: ["増える", "増える"],
+      },
+    ],
+    explanation: `【結論】Sの利益1,000万円を全部取り込み、30％の300万円を非支配株主に帰属する当期純利益として区分する。非支配株主持分は300万円、利益剰余金は700万円増える。
+【なぜ】ひとことで：連結は「支配している範囲を丸ごと」示す。そのうえで、親会社の株主のものと、それ以外の株主（非支配株主）のものを分けて見せる。
+・Pは70％の株式で、Sの経営を支配しています。Sの資産・負債・収益・費用は、全体としてグループが動かしているので、100％取り込みます。
+・ただし、Sの純資産と利益の30％は、Pの株主ではなく、Sのほかの株主のものです。これを非支配株主持分（純資産の部）、非支配株主に帰属する当期純利益として区分します。
+【つまずき】計算問題では、子会社の利益・配当・評価差額・のれんの償却などが出るたびに、「非支配株主にも配分するか」を確かめます。のれんの償却は親会社株主だけが負担します。
+【根拠】連結財務諸表に関する会計基準（企業会計基準第22号）（項番号は未確認）。`,
+  },
+  {
+    id: "C112",
+    category: "商業簿記",
+    topic: "持分法",
+    scene: "当社は、A社の株式の30％を持ち、取締役を送り込んで経営方針に重要な影響を与えている（子会社ではない）。当期、A社は500万円の当期純利益を上げ、配当はしなかった。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "連結財務諸表でのA社の扱いは。",
+        options: ["持分法を適用し、A社の利益の30％（150万円）を投資の金額に加え、持分法による投資利益とする", "A社の資産・負債・収益・費用を100％取り込み、非支配株主持分を区分する（連結する）", "A社の株式を取得原価のまま評価し、配当を受け取るまで何もしない", "A社の利益の全額500万円を、営業外収益として連結損益計算書に計上する"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "この処理で、連結財務諸表の次の金額はどうなりますか。",
+        rows: ["A社株式（投資有価証券）の金額", "当期純利益", "売上高"],
+        answer: ["増える", "増える", "変わらない"],
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "持分法が「一行連結」と呼ばれることがあるのはなぜですか。",
+        options: ["A社の資産・負債・収益・費用を一つずつは取り込まず、投資の金額と投資損益の1行だけで、持分の分の成果を映すから", "A社の財務諸表を1行に要約して、連結財務諸表の注記に記載することになっているから", "A社の利益のうち、1割だけを連結財務諸表に反映させる簡便な方法だから", "連結の手続を年に1回、決算のときにだけまとめて行う簡便な方法だから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】関連会社なので持分法。（借）A社株式 150万円／（貸）持分法による投資利益 150万円。売上高は変わらない。
+【なぜ】ひとことで：支配まではしていないが重要な影響を与えている会社は、持分の分の成果だけを、投資の金額を通じて取り込む。
+・連結（子会社）：資産・負債・収益・費用を全部取り込みます。
+・持分法（関連会社など）：何も取り込まず、「投資の金額」と「持分法による投資損益（営業外）」の1行で、持分の分の利益を反映します。だから「一行連結」と呼ばれます。
+・配当を受け取ったら、そのぶん投資の金額を減らします（利益はすでに持分法で取り込み済みなので）。
+【つまずき】計算問題では、持分法でも、投資差額（のれん相当額）の償却や、未実現利益の消去（持分の分だけ）を行います。売上高などは動かない点も押さえます。
+【根拠】持分法に関する会計基準（企業会計基準第16号）（項番号は未確認）。`,
+  },
+  {
+    id: "C113",
+    category: "商業簿記",
+    topic: "自己株式",
+    scene: "当社は、市場から自社の株式を1,000万円で買い取った。消却はせず、そのまま持っている。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "株主の立場から見ると、この取引は何に近いですか。",
+        options: ["会社が株主にお金を返した（資本の払戻し）のと同じ", "会社がほかの会社の株式に投資したのと同じ", "会社が借入金を返済したのと同じ", "会社が事業のための費用を支払ったのと同じ"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "貸借対照表での表示は。",
+        options: ["純資産の部の株主資本から差し引く形で表示する", "資産の部に、有価証券として表示する", "負債の部に、株主への返済義務として表示する", "貸借対照表には表示せず、取得した期の費用にする"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "この取得によって、次の金額はどうなりますか。",
+        rows: ["総資産", "純資産", "当期純利益"],
+        answer: ["減る", "減る", "変わらない"],
+      },
+    ],
+    explanation: `【結論】自己株式の取得は、実質的に資本の払戻し。株主資本から控除する（資産にしない）。総資産と純資産が減り、当期純利益は変わらない。
+【なぜ】ひとことで：自分の会社の株を持っても、それは「自分への投資」ではなく「株主にお金を返した」のと同じ。
+・現金が株主に出ていき、その分だけ会社の純資産（株主のもの）が減ります。
+・自分自身の株式は、ほかの会社の株式のように価値を生む資産ではありません。
+・売却（処分）したときの差額は、損益ではなく、その他資本剰余金の増減にします（資本の取引だから）。
+【つまずき】自己株式処分差益・差損は損益計算書に出ません。その他資本剰余金がマイナスになったら、期末にその他利益剰余金で埋めます。
+【根拠】自己株式及び準備金の額の減少等に関する会計基準（企業会計基準第1号）（項番号は未確認）。`,
+  },
+  {
+    id: "C114",
+    category: "商業簿記",
+    topic: "国庫補助金と圧縮記帳",
+    scene: "国から補助金300万円を受け取り、それを使って医療機器を1,000万円で買った（耐用年数5年・定額法・残存価額ゼロ）。機器の帳簿価額を補助金の分だけ減らす方法（直接減額方式の圧縮記帳）を採った。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "補助金を受け取った時点では、何が起きていますか。",
+        options: ["返す必要のない収入なので、利益（国庫補助金受贈益）が出る", "国から借りたお金なので、返済の義務がある負債になる", "国が会社に出資したので、資本金が増える", "機器の値引きを受けたのと同じなので、損益は出ない"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "圧縮記帳をしたときの処理は。",
+        options: ["（借）固定資産圧縮損 300万円／（貸）機械装置 300万円", "（借）機械装置 300万円／（貸）国庫補助金受贈益 300万円", "（借）国庫補助金受贈益 300万円／（貸）資本剰余金 300万円", "処理はしない（補助金は注記するだけ）"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "圧縮記帳をしない場合と比べて、次の金額はどうなりますか。",
+        rows: ["補助金を受け取った年の利益", "翌年以降の毎年の減価償却費", "5年間の利益の合計"],
+        answer: ["減る", "減る", "変わらない"],
+      },
+    ],
+    explanation: `【結論】受け取った時点で受贈益（利益）が出る。圧縮記帳で同額の圧縮損を計上し、機器の帳簿価額を700万円にする。その分、毎年の減価償却費が60万円減る。5年間の利益の合計は変わらない。
+【なぜ】ひとことで：圧縮記帳は、補助金にすぐ税金がかからないようにする「課税の繰延べ」。利益を消すのではなく、減価償却を通じて後の年に回している。
+・補助金300万円をそのまま利益にすると、受け取った年に税金がかかり、機器を買うお金が足りなくなります。
+・圧縮損で受贈益を打ち消し、機器の帳簿価額を減らすと、その後の減価償却費が小さくなり、その分の利益（と税金）が後の年に回ります。
+・5年間を合わせると、利益の合計は同じです。
+・積立金方式（機器はそのまま、利益の処分で圧縮積立金を積む）もあり、企業会計上はこちらのほうが望ましいとされます（直接減額は税法の扱いに合わせた処理）。
+【つまずき】計算問題では、圧縮後の取得原価（700万円）で減価償却費を計算します。期中に取得したときは月割りにも注意します。
+【実務】病院会計準則では、施設整備等の補助金を負債（長期前受補助金）に計上し、対象資産の減価償却に合わせて収益にする方法が示されています。どの基準に従うかは、開設主体ごとの会計基準で確認してください（項番号は未確認）。
+【根拠】企業会計原則注解24（国庫補助金等によって取得した資産）。`,
+  },
+  {
+    id: "C115",
+    category: "商業簿記",
+    topic: "棚卸資産の評価（収益性の低下）",
+    scene: "期末に、流行遅れになった商品（帳簿の金額100万円）を調べたところ、売れる見込みの値段から販売にかかる費用を引いた額（正味売却価額）は70万円だった。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "期末の処理は。",
+        options: ["帳簿の金額を70万円に切り下げ、差額30万円を評価損として計上する", "棚卸資産は取得原価で評価するので、何もしない", "実際に売れたときに、売値との差額を損失として計上する", "70万円との差額30万円を、引当金として計上する"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "取得原価より低い金額に切り下げるのはなぜですか。",
+        options: ["収益性が下がって回収できなくなった分を、将来に繰り越さず、当期の損失として確定させるため", "棚卸資産は時価で評価する資産なので、期末の時価に合わせて帳簿の金額を直すため", "評価損を計上して当期の税金を減らし、手元に残るお金を増やすため", "当期の利益を小さくしておき、来期の利益を確実に大きく見せるため"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "この評価損は、損益計算書のどこに表示しますか（臨時の事象によるものではなく、多額でもない）。",
+        options: ["売上原価", "特別損失", "営業外費用", "販売費及び一般管理費"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】正味売却価額70万円まで切り下げ、評価損30万円を計上する。ふつうの流行遅れによるものなので、売上原価に表示する。
+【なぜ】ひとことで：取得原価で評価するのは「投資を回収できる」前提。回収できない分は、将来に繰り越さず当期の損失にする（収益性の低下）。
+・取得原価のまま繰り越すと、来期に売ったときに損失がまとめて出て、損失の発生した期と計上する期がずれます。
+・時価評価ではありません。下がったときだけ切り下げ、上がっても評価益は出しません。
+・表示：販売活動にともなう損失なので原則は売上原価（製造に関連するものは製造原価）。臨時の事象によるもので多額なら特別損失。
+【つまずき】計算問題では、正味売却価額＝売価－見積販売直接経費。翌期の扱い（洗替法・切放法）も確認します。
+【根拠】棚卸資産の評価に関する会計基準（企業会計基準第9号）（項番号は未確認）。`,
+  },
+  {
+    id: "A101",
+    category: "会計学",
+    topic: "退職給付（数理計算上の差異）",
+    scene: "期末に、従業員の退職給付の見込額を計算し直したところ、割引率が下がったため、退職給付債務の見積額が期首の予測より500万円多くなった。当社は、この差額を翌期から10年で費用にする方針である。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "この500万円は何ですか。",
+        options: ["見積りに使った前提（割引率など）と実際とのずれから出た差額（数理計算上の差異）", "従業員に退職金を払う規程を変えたことで出た差額（過去勤務費用）", "当期に従業員が働いたことで増えた、退職給付の見込額（勤務費用）", "年金の資産を運用して得た、期待どおりの収益（期待運用収益）"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "連結財務諸表では、まだ費用にしていない500万円（未認識）をどう扱いますか。",
+        options: ["税効果を調整したうえで、その他の包括利益を通じて純資産（退職給付に係る調整累計額）に計上する", "連結財務諸表でも、費用にしていない分は計上せず、注記するだけにしておく", "当期の費用（退職給付費用）として、500万円を一度に損益計算書に計上する", "将来の費用になるので、繰延資産として資産の部に計上し、10年で償却する"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "連結財務諸表で、その500万円を計上したとき（税効果は考えない）、次の金額はどうなりますか。",
+        rows: ["退職給付に係る負債", "当期純利益", "純資産"],
+        answer: ["増える", "変わらない", "減る"],
+      },
+    ],
+    explanation: `【結論】数理計算上の差異。個別財務諸表では10年で費用にしていく（遅延認識）が、連結では未認識の分も負債に計上し、相手はその他の包括利益（退職給付に係る調整累計額）にする。当期純利益は変わらない。
+【なぜ】ひとことで：負債は「今の見積り」で全額を貸借対照表に出す（積立状況を見せる）。費用は「何年かに分けて」損益計算書に出す。その時間差を、その他の包括利益で埋める。
+・割引率が下がると、将来の支払いを今の価値に直した額が大きくなり、退職給付債務が増えます。
+・個別財務諸表では、未認識の差異はオフバランス（貸借対照表に出さない）のままです。
+・連結では、未認識の差異も含めて「退職給付に係る負債」を計上します。その後、費用処理した分は、その他の包括利益から当期純利益へ移します（組替調整）。
+【つまずき】計算問題では、個別と連結で負債の金額が違う点、連結の「退職給付に係る調整額」（その他の包括利益）に税効果を掛ける点を押さえます。
+【根拠】退職給付に関する会計基準（企業会計基準第26号）（項番号は未確認）。`,
+  },
+  {
+    id: "A102",
+    category: "会計学",
+    topic: "税効果会計（その他有価証券の評価差額）",
+    scene: "期末に、長く持つつもりの取引先の株式（売買目的でも子会社株式でもない）を時価で評価したところ、取得原価より100万円値上がりしていた。評価差額は純資産の部に直接計上する方法（全部純資産直入法）を採っている。税率は30％。税金の計算では、この値上がりは売るまで所得にならない。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "会計と税金の計算で、何がずれていますか。",
+        options: ["会計では株式の帳簿価額が100万円増えたが、税金の計算では増えていない（将来、売ったときに課税される）", "会計では100万円の利益が出たが、税金の計算では100万円の損失になっている", "会計でも税金の計算でも、100万円の利益として当期に課税される", "会計と税金の計算のずれはなく、税効果会計を適用する必要はない"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "税効果の仕訳の相手（貸方の一つ）は。",
+        options: ["繰延税金負債30万円と、その他有価証券評価差額金（純資産の減額）30万円", "繰延税金負債30万円と、法人税等調整額30万円", "繰延税金資産30万円と、法人税等調整額30万円", "未払法人税等30万円と、法人税等30万円"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "法人税等調整額（損益計算書）を使わないのはなぜですか。",
+        options: ["評価差額そのものが損益計算書を通らず純資産に直接入っているので、それに対応する税金も純資産で調整するから", "その他有価証券は重要性が乏しいので、損益計算書に出す必要のない簡便な処理が認められているから", "評価差額は税金の計算で永久に所得にならないので、税金の調整は必要なく、純資産で消しておくから", "繰延税金負債は、法人税等調整額を使わずに計上するのが、すべての取引で共通の決まりだから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】将来加算一時差異100万円に対して繰延税金負債30万円。（借）その他有価証券 100万円／（貸）繰延税金負債 30万円・その他有価証券評価差額金 70万円。法人税等調整額は使わない。
+【なぜ】ひとことで：税効果は「もとの差額が計上された場所」で調整する。損益計算書を通ったものは法人税等調整額で、純資産に直接入ったものは純資産で。
+・会計では帳簿価額が100万円増え、税金の計算では増えていないので、一時差異が生じます。将来売ったときに税金が増えるので、繰延税金負債です。
+・評価差額は当期純利益に入っていないので、税金の調整も当期純利益に入れると、税引前と税金の対応が崩れます。
+・全部純資産直入法では、期首に洗い替えるので、毎期この仕訳を作り直します。
+【つまずき】部分純資産直入法で評価差損（損益計算書に計上）が出たときは、法人税等調整額を使います。どちらの方法かを最初に確かめます。
+【根拠】税効果会計に係る会計基準 第二・二・3（資産又は負債の評価替えにより生じた評価差額等を直接純資産の部に計上する場合）。`,
+  },
+  {
+    id: "A103",
+    category: "会計学",
+    topic: "税効果会計（繰延税金資産の回収可能性）",
+    scene: "当社は、この数年、税金の計算上の所得が毎年赤字で、来期以降も黒字になる見込みが立っていない。期末に、将来減算一時差異（将来、税金を減らす効果のある差額）が1,000万円ある。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "繰延税金資産は計上できますか。",
+        options: ["回収できる見込みがないので、計上できない（または大きく減らす）", "将来減算一時差異があるので、税率を掛けた全額を計上する", "赤字の会社は、一時差異の半額まで計上することができる", "繰延税金資産は、赤字の会社でも必ず計上しなければならない"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "そう判断する理由は。",
+        options: ["将来減算一時差異が税金を減らすのは、将来に課税される所得があるときだけで、それが見込めなければ資産としての価値がないから", "赤字の会社は税金を払わないので、税効果会計そのものを適用しないことになっているから", "繰延税金資産は、税務署が認めた金額しか計上できないので、赤字の会社は計上できないから", "赤字の会社が資産を計上すると、債務超過を隠すことになるので、計上が禁止されているから"],
+        answer: 1,
+      },
+      {
+        role: "影響",
+        kind: "impact",
+        ask: "前期まで計上していた繰延税金資産を、当期に全額取り崩した。次の金額はどうなりますか。",
+        rows: ["法人税等調整額（費用の側）", "当期純利益", "総資産"],
+        answer: ["増える", "減る", "減る"],
+      },
+    ],
+    explanation: `【結論】将来の課税所得が見込めないので、繰延税金資産は回収可能性がなく、計上できない。取り崩すと法人税等調整額（費用）が増え、当期純利益と総資産が減る。
+【なぜ】ひとことで：繰延税金資産は「将来の税金を減らせる権利」。減らすべき税金が将来ないなら、その権利には価値がない。
+・回収可能性は、将来の課税所得（収益力）、タックス・プランニング、将来加算一時差異の解消の見込みなどで判断します。
+・過去の業績などで会社を分類し（企業の分類）、計上できる範囲を判断する考え方が示されています。
+・取り崩すと、当期の税金費用が増えます。赤字の会社がさらに利益を減らす原因になりやすい論点です。
+【つまずき】計算問題では「回収可能性がある分だけ」計上するので、評価性引当額（計上しない分）を差し引いてから税率を掛けます。
+【根拠】繰延税金資産の回収可能性に関する適用指針（企業会計基準適用指針第26号）（項番号は未確認）。`,
+  },
+  {
+    id: "A104",
+    category: "会計学",
+    topic: "会計上の変更（方針の変更と見積りの変更）",
+    scene: "当期に、次の2つを変えた。①棚卸資産の評価方法を、先入先出法から移動平均法に変えた（正当な理由がある）。②機械の耐用年数を、使用状況から見て10年から8年に変えた。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "①と②は、それぞれ何にあたりますか。",
+        options: ["①は会計方針の変更、②は会計上の見積りの変更", "①は会計上の見積りの変更、②は会計方針の変更", "①も②も、会計方針の変更", "①も②も、誤謬（過去の誤り）の訂正"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "①の処理は。",
+        options: ["過去の期間にも新しい方法を当てはめて、過去の財務諸表を作り直す（遡及適用）", "当期以降だけに新しい方法を当てはめ、過去の財務諸表は作り直さない", "変更による影響額の全額を、当期の特別損益として一度に計上する", "変更による影響額を、注記するだけで、財務諸表の数字は変えない"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "②を、過去にさかのぼらず当期以降の期間に反映させるのはなぜですか。",
+        options: ["見積りの変更は新しい情報によるもので、過去の見積りは当時の情報では正しかったので、過去を直す理由がないから", "耐用年数の変更は金額が小さく重要性が乏しいので、過去までさかのぼる手間に見合わないから", "減価償却の計算は税金の計算と同じでなければならず、税金の計算ではさかのぼれないから", "見積りの変更は会計方針の変更より重要性が低いので、簡単な方法が認められているから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】①は会計方針の変更なので遡及適用。②は会計上の見積りの変更なので、変更した期（と将来の期）に反映し、過去は直さない。
+【なぜ】ひとことで：方針の変更は「ものさしを変えた」ので、比べられるよう過去もそのものさしで測り直す。見積りの変更は「新しい情報が入った」ので、過去は当時の情報では正しかった。
+・会計方針の変更：原則として遡及適用し、表示する過去の期間の財務諸表を新しい方針で作り直します。
+・会計上の見積りの変更：変更した期だけに影響するなら当期、将来にも影響するなら将来にわたって反映します。
+・誤謬の訂正：過去の誤りなので、修正再表示します。
+【つまずき】減価償却方法の変更（定率法→定額法など）は会計方針の変更ですが、見積りの変更と区別しにくいので、見積りの変更と同じように扱います（遡及しない）。試験で狙われやすい例外です。
+【根拠】会計方針の開示、会計上の変更及び誤謬の訂正に関する会計基準（企業会計基準第24号）（項番号は未確認）。`,
+  },
+  {
+    id: "A105",
+    category: "会計学",
+    topic: "研究開発費",
+    scene: "製薬会社で、新しい薬の候補物質を探す研究に、当期3億円を使った。そのうち1億円は、研究だけに使う専用の測定機器を買った代金である（ほかの目的には使えない）。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "研究に使った3億円の処理は。",
+        options: ["全額を、発生した期の費用（研究開発費）にする", "将来の収益につながるので、全額を無形固定資産に計上する", "専用の機器の1億円は固定資産、残りの2億円は費用にする", "薬の販売が始まるまで繰延資産として計上し、販売後に償却する"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "研究開発費を資産にせず、発生したときの費用にするのはなぜですか。",
+        options: ["将来の収益に結びつくかどうかが非常に不確かで、資産として計上すると会社ごとに判断がばらつくから", "研究開発費は金額が大きいので、早く費用にして税金を減らすことが認められているから", "研究開発の成果は特許として登録されるまで、会社の財産として法律上認められないから", "研究開発費は毎期ほぼ同じ金額が発生するので、費用にしても資産にしても利益は変わらないから"],
+        answer: 1,
+      },
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "研究だけに使う専用の機器の代金も研究開発費にするのは、なぜですか。",
+        options: ["その研究のためだけに使う機器は、研究の結果にかかわらず価値を回収できるとはいえず、研究に使った費用と同じだから", "機器の代金は1億円以上なので、固定資産ではなく研究開発費にする決まりになっているから", "機器はすぐに古くなって使えなくなるので、買った期に全額を費用にするほうが簡単だから", "研究用の機器は税金の計算で減価償却が認められていないので、会計でもそれに合わせるから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】3億円の全額が研究開発費（発生時の費用）。特定の研究のためだけに使う機器の取得原価も、取得したときの研究開発費にする。
+【なぜ】ひとことで：研究開発が将来の収益になるかは、始めた時点ではわからない。資産にするかを会社の判断に任せると、比べられない財務諸表になる。
+・研究開発費は、発生したときにすべて費用にします（一般管理費または当期製造費用）。
+・ほかの目的にも使える機器は、固定資産として計上し、減価償却費を研究開発費に含めます。特定の研究専用で、ほかに使えないものは、取得したときの研究開発費にします。
+・国際的な基準（IFRS）では、開発段階の支出のうち一定の要件を満たすものを資産にしますが、我が国の基準は一律に費用です。
+【つまずき】ソフトウェアの製作費のうち、研究開発にあたる部分（市場販売目的の製品マスターが完成するまでの費用）も研究開発費です（A106）。
+【根拠】研究開発費等に係る会計基準 三（研究開発費の会計処理）、注解（注1）。`,
+  },
+  {
+    id: "A106",
+    category: "会計学",
+    topic: "ソフトウェア（市場販売目的と自社利用）",
+    scene: "①売るためのソフトウェアを開発しており、最初に完成した版（製品マスター）ができた後、機能を強化するための費用を使った。②社内の会計システムを外部に作ってもらい、その導入で事務の人件費が確実に減ると見込まれる。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "①製品マスターが完成した後の、機能を強化する費用（大きな改良ではない）の処理は。",
+        options: ["無形固定資産（ソフトウェア）に計上する", "研究開発費として、発生した期の費用にする", "製品マスターの完成前と同じく、全額を売上原価にする", "販売が始まるまで、仮払金として計上しておく"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "②社内の会計システムの代金の処理は。",
+        options: ["将来の費用削減が確実なので、無形固定資産（ソフトウェア）に計上し、利用できる期間で償却する", "社内で使うだけで収益を生まないので、全額を発生した期の費用にする", "研究開発費として、発生した期の費用にする", "システムが動き始めるまで、前払費用として計上する"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "①で、製品マスターが完成するまでの費用を研究開発費にするのはなぜですか。",
+        options: ["完成するまでは、売れる製品になるかどうかがわからず、研究開発の段階と考えられるから", "完成するまでの費用は金額が小さいので、重要性が乏しく、費用にしてよいことになっているから", "製品マスターは複製して売るので、もとの製品マスターには資産としての価値がないから", "ソフトウェアは税金の計算で資産として認められないので、会計でも費用にするから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】①製品マスター完成後の機能強化の費用は資産（ソフトウェア）。完成までの費用は研究開発費。②将来の費用削減が確実な自社利用のソフトウェアは資産。
+【なぜ】ひとことで：ソフトウェアは「どこまでが研究か」「将来の収益・費用削減が確実か」で、資産か費用かが分かれる。
+・市場販売目的：最初に製品化された製品マスターの完成までは研究開発費。完成後の機能の改良・強化の費用は資産（著しい改良は研究開発費）。バグ取りなどの機能維持の費用は発生した期の費用。
+・自社利用：将来の収益獲得または費用削減が確実なら資産、確実でなければ費用。
+・償却：市場販売目的は見込販売数量（または収益）に基づく方法、自社利用は定額法（原則5年以内）が一般的です。
+【つまずき】市場販売目的のソフトウェアの償却では、見込販売数量に基づく償却額と、残存有効期間に基づく均等配分額の大きいほうを計上します。
+【根拠】研究開発費等に係る会計基準 四（ソフトウェア制作費に係る会計処理）、五（ソフトウェアの計上区分）、六（ソフトウェアの減価償却方法）。`,
+  },
+  {
+    id: "A107",
+    category: "会計学",
+    topic: "包括利益（組替調整）",
+    scene: "前期末に、その他有価証券（長く持つつもりの株式）を時価で評価し、評価差益100万円をその他の包括利益として計上していた（税効果は考えない）。当期、その株式をすべて売って、売却益100万円を当期純利益に計上した（当期中の時価の変動はない）。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "当期の売却益100万円は、いつ値上がりした分ですか。",
+        options: ["前期に値上がりした分（前期にすでに、その他の包括利益として計上されている）", "当期に値上がりした分（当期になって初めて利益として生じた）", "前期と当期に半分ずつ値上がりした分", "値上がりではなく、売るときに相手から受け取った手数料"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "当期の連結包括利益計算書では、どう扱いますか。",
+        options: ["その他の包括利益から100万円を差し引く（組替調整）ので、当期の包括利益への影響はゼロになる", "当期純利益に100万円が入るので、当期の包括利益も100万円増える", "当期純利益とその他の包括利益の両方に100万円ずつ入り、包括利益は200万円増える", "売却益は包括利益に関係しないので、包括利益計算書には何も表示しない"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "組替調整をしないと、何が問題ですか。",
+        options: ["同じ値上がりが、前期の包括利益と当期の包括利益の両方に入って、二重に数えられるから", "当期純利益が実際より小さく表示されて、株主に配る配当が減ってしまうから", "その他の包括利益の累計額が、貸借対照表ではゼロより小さくなってしまうから", "売却益が特別利益として表示されず、営業利益に含まれてしまうから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】前期に計上済みの100万円が、当期に当期純利益へ移っただけ。その他の包括利益から100万円を差し引く（組替調整）ので、当期の包括利益は増えない。
+【なぜ】ひとことで：包括利益は「純資産の増加（資本取引を除く）」。同じ値上がりは一度だけ数える。組替調整は、その他の包括利益から当期純利益への「移し替え」。
+・前期：評価差額100万円が、その他の包括利益（純資産）に入りました。
+・当期：売って実現したので、当期純利益に100万円が入ります。同時に、純資産にあった評価差額100万円がなくなります。
+・包括利益＝当期純利益（＋100万円）＋その他の包括利益（－100万円）＝0。純資産の総額も変わりません。
+【つまずき】計算問題では、その他の包括利益の内訳を「当期発生額」と「組替調整額」に分け、それぞれに税効果を掛けます。
+【根拠】包括利益の表示に関する会計基準（企業会計基準第25号）（組替調整額。項番号は未確認）。`,
+  },
+  {
+    id: "A108",
+    category: "会計学",
+    topic: "キャッシュ・フロー計算書（間接法）",
+    scene: "当期の税引前当期純利益は1,000万円。売掛金が期首より200万円増え、棚卸資産は期首より100万円減った。減価償却費は300万円（ほかの調整項目はない）。営業活動によるキャッシュ・フローを、利益から調整して求める（間接法）。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "売掛金が増えたことは、お金の面で何を意味しますか。",
+        options: ["売上の一部をまだ現金で受け取っておらず、その分、利益よりお金が少ない", "売上が増えたので、その分、利益よりお金が多く入ってきている", "売掛金は利益にもお金にも関係しないので、何も意味しない", "売掛金を回収したので、その分のお金が入ってきている"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "税金の支払いなどを考えない場合の、営業活動によるキャッシュ・フローは。",
+        options: ["1, 200万円（1, 000＋300－200＋100）", "1, 400万円（1, 000＋300＋200－100）", "1, 000万円（利益とお金は同じ）", "1, 600万円（1, 000＋300＋200＋100）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "減価償却費を利益に足すのはなぜですか。",
+        options: ["費用として利益を減らしているが、その期にお金は出ていっていないから", "減価償却費は将来の設備投資のための積立金なので、お金として残っているから", "減価償却費は営業活動ではなく投資活動の費用なので、営業の区分から除くから", "減価償却費は税金の計算で費用にならないので、税引前の利益に戻すから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】1,000＋300（減価償却費）－200（売掛金の増加）＋100（棚卸資産の減少）＝1,200万円。
+【なぜ】ひとことで：間接法は「利益と現金のずれ」を足し引きする。お金が出ていかない費用は足す。お金が寝る（資産が増える）と引き、お金が戻る（資産が減る）と足す。
+・減価償却費：費用だが、お金は機械を買ったときに出ています（投資活動）。だから足し戻します。
+・売掛金の増加：売上（利益）には入っているが、お金はまだ受け取っていないので引きます。
+・棚卸資産の減少：前期に払ったお金で買った在庫を、当期に売上原価にしています（当期のお金は出ていない）ので足します。
+・負債（買掛金など）は逆で、増えると足し、減ると引きます。
+【つまずき】計算問題では「資産の増加は減算、負債の増加は加算」。受取利息・支払利息などは、小計の前で一度除いてから、小計の下で実際の受払額を加えます（利息の区分の選択に注意）。
+【根拠】連結キャッシュ・フロー計算書等の作成基準 第三・一（表示方法）。`,
+  },
+  {
+    id: "A109",
+    category: "会計学",
+    topic: "企業結合（取得とのれん）",
+    scene: "当社は、B社の株主に現金を払ってB社を吸収合併した（当社が支配を獲得した）。払った対価は10億円。B社の資産と負債を合併の日の時価で評価し直したところ、差し引き（純資産）は8億円だった。",
+    steps: [
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "合併の日の処理として適切なものは。",
+        options: ["B社の資産と負債を時価で受け入れ、対価との差額2億円をのれんとして資産に計上する", "B社の資産と負債を、B社の帳簿の金額のまま受け入れ、差額は計上しない", "対価10億円とB社の純資産8億円の差額2億円を、合併した期の費用にする", "B社の資産と負債を時価で受け入れ、対価との差額2億円を資本剰余金から差し引く"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "のれんとは、何に対して払ったお金だと考えますか。",
+        options: ["個別には計上されていない、B社の超過収益力（ブランド・顧客との関係・人材などが生む将来の利益）", "B社の資産と負債を時価で評価し直すために、専門家に払った手数料", "B社の株主との交渉が長引いたことによる、合併の手続の遅れの補償", "B社の過去の利益のうち、まだ株主に配当されていなかった分"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "我が国の基準での、のれんのその後の処理は。",
+        options: ["20年以内の、効果が及ぶ期間にわたって定額法などで規則的に償却し、減損の対象にもする", "償却はせず、毎期、減損するかどうかを判定するだけにする", "償却も減損もせず、合併した時の金額のまま、ずっと資産に計上しておく", "合併した翌期に、全額を費用として一度に償却する"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】取得なので、B社の資産・負債を時価で受け入れ（パーチェス法）、対価10億円との差額2億円をのれんにする。のれんは20年以内で規則的に償却し、減損の対象にもする。
+【なぜ】ひとことで：のれんは「時価で見た純資産より多く払った分」＝その会社が将来、平均以上に稼ぐ力への対価。
+・取得（どちらかが支配を獲得）なら、取得した側の目で、受け入れる資産・負債を時価で評価し直します。
+・対価が純資産の時価より大きければのれん（資産）、小さければ負ののれん（発生した期の利益）です。
+・我が国では規則的に償却します。IFRSや米国基準では償却せず、減損テストだけを行います（試験でも対比が問われます）。
+【つまずき】負ののれんが出そうなときは、まず資産・負債の識別と時価が正しいかを見直し、それでも残る分を利益にします。
+【根拠】企業結合に関する会計基準（企業会計基準第21号）（取得の会計処理・のれんの会計処理。項番号は未確認）。`,
+  },
+  {
+    id: "A110",
+    category: "会計学",
+    topic: "事業分離（分離元企業の会計処理）",
+    scene: "当社は、ある事業を切り離して別の会社に移した。対価として、①現金を受け取った場合と、②移した先の会社の株式を受け取り、その会社が当社の子会社になった場合の2通りを考える。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "①と②で、当社の事業への関わり方はどう違いますか。",
+        options: ["①は事業との関わりがなくなり（投資の清算）、②は子会社を通じて引き続きその事業に関わっている（投資の継続）", "①も②も、事業を手放したので、どちらも事業との関わりはなくなっている", "①は子会社を通じて事業に関わり続け、②は事業との関わりがなくなっている", "①も②も、事業に関わり続けているので、違いはない"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "②の場合、移した事業の帳簿価額と受け取った株式の時価との差額（移転損益）は。",
+        options: ["認識しない（受け取った株式は、移した事業の帳簿価額をもとに計上する）", "移転損益として、事業を移した期の損益計算書に計上する", "その他の包括利益として、純資産の部に計上する", "のれんとして、受け取った株式とは別に資産に計上する"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "②で移転損益を認識しないのはなぜですか。",
+        options: ["事業への投資が形を変えて続いているだけで、投資の成果がまだ確定していない（実現していない）から", "子会社への事業の移転は金額が小さいので、損益を計上する重要性が乏しいから", "株式は時価が変動するので、受け取った時点の時価を使うことが禁止されているから", "税金の計算で、子会社への事業の移転には課税されないので、会計でもそれに合わせるから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】①現金を受け取った（投資の清算）なら移転損益を認識する。②子会社株式を受け取った（投資の継続）なら移転損益を認識せず、株式は移した事業の帳簿価額（株主資本相当額）で計上する。
+【なぜ】ひとことで：損益は「投資が終わって成果が確定したとき」に出す。形を変えて投資が続いているなら、まだ成果は確定していない。
+・投資の清算：事業との関わりがなくなり、現金など全く別の資産を受け取った。だから、受け取った対価の時価と帳簿価額の差を移転損益にします。
+・投資の継続：子会社株式や関連会社株式を受け取り、その事業に引き続き関わっている。だから、移転損益を認識しません。
+・この「清算か継続か」の考え方は、交換による資産の取得など、ほかの論点でも使われます。
+【つまずき】対価が現金と株式の両方のときや、受け取った株式がその他有価証券になるとき（関わりがなくなる）の区分が、計算問題で問われます。
+【根拠】事業分離等に関する会計基準（企業会計基準第7号）（分離元企業の会計処理。項番号は未確認）。`,
+  },
+  {
+    id: "A111",
+    category: "会計学",
+    topic: "討議資料「財務会計の概念フレームワーク」（資産の定義）",
+    scene: "当社は、来期に大型の広告を出す契約を結んだが、まだ広告は出ておらず、代金も払っていない。また、従業員の技術力が高いことで、将来の利益が見込まれる。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "概念フレームワークの資産の定義に必要な要素の組み合わせは。",
+        options: ["過去の取引または事象の結果として、報告主体が支配している経済的資源", "将来の取引によって、報告主体が手に入れる見込みのある経済的資源", "報告主体が所有権を持ち、売れば現金になるもの", "報告主体の利益を将来増やすと経営者が判断したもの"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "広告の契約（まだ履行されていない）は、資産として計上しますか。",
+        options: ["計上しない（双方がまだ何も履行していない未履行の契約で、原則として資産・負債を計上しない）", "計上する（来期に広告の効果が見込まれるので、契約した時点で資産になる）", "計上する（契約の金額で、資産と負債を両方計上する）", "計上しない（広告は費用なので、どんな場合でも資産にはならない）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "従業員の技術力を資産として計上しないのは、主にどの点が欠けているからですか。",
+        options: ["会社が支配している（自由に使い、ほかの人が使うのを止められる）とはいえないから", "従業員の技術力は過去の取引から生じたものではなく、将来の努力で生じるものだから", "技術力は経済的資源ではなく、会社の利益にまったく影響しないから", "従業員の技術力は、法律上の権利として登録されたときにだけ資産になるから"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】資産＝過去の取引または事象の結果として、報告主体が支配している経済的資源。未履行の広告契約は原則として計上しない。従業員の技術力は、会社が支配しているとはいえないので計上しない。
+【なぜ】ひとことで：資産の3要素は「過去の結果」「支配」「経済的資源（キャッシュを生む源泉）」。どれか一つでも欠けると資産ではない。
+・経済的資源：キャッシュの獲得に貢献する便益の源泉です。
+・支配：その資源を利用し、そこから生じる便益を得ることができる状態です。従業員は辞めることができるので、技術力を会社が支配しているとはいえません。
+・未履行の契約：双方がまだ履行していない契約は、原則として資産・負債にしません（金融商品などの例外はあります）。
+【つまずき】概念フレームワークは討議資料で、会計基準ではありません。試験では、資産・負債・純資産・包括利益・純利益の定義の文言と、その順番（資産・負債を先に定義する）が問われます。
+【根拠】討議資料「財務会計の概念フレームワーク」第3章（財務諸表の構成要素）（項番号は未確認）。`,
+  },
+  {
+    id: "A112",
+    category: "会計学",
+    topic: "企業会計原則（継続性の原則）",
+    scene: "当社は、利益が少なかった年に、減価償却の方法を定率法から定額法に変えた。変更の理由は、とくに説明されていない（事業や設備の使い方に変化はない）。その結果、当期の利益が大きくなった。",
+    steps: [
+      {
+        role: "読み解き",
+        kind: "choice",
+        ask: "この変更は、企業会計原則のどの考え方に照らして問題がありますか。",
+        options: ["継続性の原則（正当な理由がなければ、いったん採った方法を変えてはいけない）", "保守主義の原則（予想される損失は早めに計上する）", "明瞭性の原則（財務諸表をわかりやすく表示する）", "単一性の原則（目的ごとに違う帳簿を作ってはいけない）"],
+        answer: 1,
+      },
+      {
+        role: "理由",
+        kind: "choice",
+        ask: "継続性の原則が求められるのはなぜですか。",
+        options: ["方法を自由に変えられると、利益を操作できてしまい、期間ごとの比較もできなくなるから", "方法を変えると帳簿を作り直す手間がかかり、会社の事務の負担が大きくなるから", "方法を変えると税金の計算と合わなくなり、税務署に修正を求められるから", "一度選んだ方法は法律で登録されているので、変えるには役所の許可が必要だから"],
+        answer: 1,
+      },
+      {
+        role: "処理",
+        kind: "choice",
+        ask: "正当な理由があって方法を変えた場合に、求められることは。",
+        options: ["変更したことと、その理由・影響額などを注記する", "変更したことは秘密にして、財務諸表には何も書かない", "変更した期の財務諸表を作らず、翌期にまとめて作る", "変更した期の利益を、前の方法で計算した利益に必ずそろえる"],
+        answer: 1,
+      },
+    ],
+    explanation: `【結論】継続性の原則に反するおそれがある。正当な理由なく方法を変えると、利益操作ができ、期間比較もできなくなる。正当な理由があって変えるなら、その旨・理由・影響額などを注記する。
+【なぜ】ひとことで：同じ事実に複数の処理が認められている（経理自由の余地がある）からこそ、一度選んだ方法は続けて使う。そうしないと「利益が少ない年だけ方法を変える」ことができてしまう。
+・継続性の原則は、1つの会計事実に2つ以上の会計処理の方法が認められている場合に問題になります。
+・正当な理由：事業内容や経営環境の変化、会計基準の改正などです。利益を増やしたい、というのは正当な理由ではありません。
+・現在は、会計方針の変更の会計基準（企業会計基準第24号）で、遡及適用と注記が求められます（減価償却方法の変更は見積りの変更と同様に扱う。A104）。
+【つまずき】企業会計原則の一般原則は7つ（真実性・正規の簿記・資本取引と損益取引の区分・明瞭性・継続性・保守主義・単一性）。重要性の原則は注解にある点も押さえます。
+【根拠】企業会計原則 第一・五（継続性の原則）、企業会計原則注解（注3）。`,
+  },
+];
+</script>
+
+<script id="riron-core">
+// ============================================================================
+// 2) 画面に関係しない処理（check_riron.js からも使う）
+// ============================================================================
+const KINDS = ["choice", "flow", "impact"];
+const SECTIONS = ["結論", "なぜ", "つまずき", "実務", "根拠"];
+
+// 設定の検査：おかしな値は既定値に置き換え、理由を返す
+function checkConfig(c) {
+  const issues = [];
+  const out = Object.assign({}, c);
+  if (!Number.isInteger(c.quizSize) || c.quizSize < 1 || c.quizSize > 50) { issues.push("quizSize は1〜50の整数にしてください（10にします）"); out.quizSize = 10; }
+  if (!Array.isArray(c.impactChoices) || c.impactChoices.length !== 3) { issues.push("impactChoices は3つにしてください（既定に戻します）"); out.impactChoices = ["増える", "減る", "変わらない"]; }
+  if (!Array.isArray(c.roles) || !c.roles.length) { issues.push("roles が空です（既定に戻します）"); out.roles = ["読み解き", "流れ", "処理", "理由", "影響"]; }
+  if (!Array.isArray(c.groups) || !c.groups.length) { issues.push("groups が空です（全部からだけにします）"); out.groups = [{ key: "all", label: "全部から" }]; }
+  return { config: out, issues };
+}
+
+// 勘定連絡図の検査
+function checkDiagram(name, d) {
+  const p = [];
+  if (!d) return ["勘定連絡図「" + name + "」がありません"];
+  const ids = new Set();
+  (d.boxes || []).forEach((b) => {
+    if (ids.has(b.id)) p.push("箱「" + b.id + "」が重複");
+    ids.add(b.id);
+    if (!(b.x >= 0 && b.y >= 0 && b.x + d.boxW <= d.w && b.y + d.boxH <= d.h)) p.push("箱「" + b.id + "」が図の外にはみ出す");
+  });
+  (d.boxes || []).forEach((a, i) => (d.boxes || []).slice(i + 1).forEach((b) => {
+    if (a.x < b.x + d.boxW && b.x < a.x + d.boxW && a.y < b.y + d.boxH && b.y < a.y + d.boxH) p.push("箱「" + a.id + "」と「" + b.id + "」が重なる");
+  }));
+  (d.routes || []).forEach(([f, t]) => { if (!ids.has(f) || !ids.has(t)) p.push("道「" + f + "→" + t + "」の勘定が図にない"); });
+  (d.labels || []).forEach((l) => { if (!(l && typeof l.text === "string" && l.x >= 0 && l.x <= d.w && l.y >= 0 && l.y <= d.h)) p.push("図の見出し（labels）の位置か文字が正しくない"); });
+  return p;
+}
+
+const optsOk = (o, a) => Array.isArray(o) && o.length >= 2 && o.length <= 6 && o.every((s) => typeof s === "string" && s.trim()) && new Set(o).size === o.length && Number.isInteger(a) && a >= 1 && a <= o.length;
+const flowKey = (f) => f.from + "→" + f.to;
+
+// 段1つの検査
+function stepProblems(st, q, cfg, diagrams) {
+  const p = [];
+  if (!st || typeof st !== "object") return ["段の形が正しくない"];
+  if (!cfg.roles.includes(st.role)) p.push("role「" + st.role + "」が CONFIG.roles にない");
+  if (!KINDS.includes(st.kind)) p.push("kind「" + st.kind + "」は使えない（" + KINDS.join("・") + "）");
+  if (typeof st.ask !== "string" || !st.ask.trim()) p.push("ask（問い）がない");
+  if (st.kind === "choice" && !optsOk(st.options, st.answer)) p.push("options・answer が正しくない");
+  if (st.kind === "flow") {
+    const d = diagrams[q.diagram];
+    if (!d) p.push("flow の段があるのに、問題に diagram がない（または DIAGRAMS にない）");
+    else {
+      const ids = new Set(d.boxes.map((b) => b.id));
+      if (!Array.isArray(st.flows) || !st.flows.length) p.push("flows（矢印）がない");
+      else {
+        st.flows.forEach((f) => { if (!f || !ids.has(f.from) || !ids.has(f.to)) p.push("矢印「" + (f && f.from) + "→" + (f && f.to) + "」の勘定が図にない"); else if (f.from === f.to) p.push("矢印の元と先が同じ"); });
+        if (new Set(st.flows.map(flowKey)).size !== st.flows.length) p.push("同じ矢印が重複");
+      }
+    }
+  }
+  if (st.kind === "impact") {
+    if (!Array.isArray(st.rows) || st.rows.length < 1 || st.rows.length > 5) p.push("rows は1〜5項目");
+    if (!Array.isArray(st.answer) || !Array.isArray(st.rows) || st.answer.length !== st.rows.length || !st.answer.every((a) => cfg.impactChoices.includes(a))) p.push("answer は rows と同じ数で、CONFIG.impactChoices のどれか");
+  }
+  return p;
+}
+
+// 問題1つの検査。問題点の配列を返す（空なら合格）
+function questionProblems(q, cfg, diagrams) {
+  const p = [];
+  if (!q || typeof q !== "object") return ["問題の形が正しくありません"];
+  if (typeof q.id !== "string" || !q.id) p.push("id がない");
+  if (!cfg.categoryColors[q.category]) p.push("category「" + q.category + "」が CONFIG.categoryColors にない");
+  if (typeof q.topic !== "string" || !q.topic) p.push("topic（論点）がない");
+  if (typeof q.scene !== "string" || !q.scene.trim()) p.push("scene（場面）がない");
+  if (q.diagram !== undefined && !diagrams[q.diagram]) p.push("diagram「" + q.diagram + "」が DIAGRAMS にない");
+  if (!Array.isArray(q.steps) || !q.steps.length || q.steps.length > 12) p.push("steps は1〜12段");
+  else q.steps.forEach((st, i) => stepProblems(st, q, cfg, diagrams).forEach((m) => p.push("段" + (i + 1) + "：" + m)));
+  if (typeof q.explanation !== "string" || !q.explanation.startsWith("【結論】")) p.push("explanation は【結論】で始める");
+  else {
+    const heads = [...q.explanation.matchAll(/【(.+?)】/g)].map((m) => m[1]);
+    heads.forEach((x) => { if (!SECTIONS.includes(x)) p.push("解説の見出し【" + x + "】は使えない（" + SECTIONS.join("・") + "）"); });
+    if (!heads.includes("なぜ")) p.push("解説に【なぜ】がない");
+  }
+  return p;
+}
+
+// 全問の検査：合格した問題と、問題点の一覧を返す
+function validateQuestions(list, cfg, diagrams) {
+  const valid = [], errors = [], seen = new Set();
+  Object.keys(diagrams).forEach((k) => checkDiagram(k, diagrams[k]).forEach((m) => errors.push("勘定連絡図 " + k + "：" + m)));
+  (list || []).forEach((q, i) => {
+    const pr = questionProblems(q, cfg, diagrams);
+    if (q && seen.has(q.id)) pr.push("id「" + q.id + "」が重複");
+    if (q) seen.add(q.id);
+    if (pr.length) errors.push((q && q.id ? q.id : "（" + (i + 1) + "問目）") + "：" + pr.join("／"));
+    else valid.push(q);
+  });
+  return { valid, errors };
+}
+
+// 乱数（試験で同じ並びを再現できるよう、種を渡せる）
+function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function shuffle(arr, rng) { const a = arr.slice(), r = rng || Math.random; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+
+// 山札：一巡するまで同じ問題を出さない。deck＝{ order, pos }。新しい問題は残りの中に混ぜ、消えた問題は外す
+function dealFromDeck(deck, ids, n, rng) {
+  const r = rng || Math.random, valid = new Set(ids);
+  let order = deck && Array.isArray(deck.order) ? deck.order.filter((id) => valid.has(id)) : null;
+  let pos = deck && Number.isInteger(deck.pos) ? Math.max(0, Math.min(deck.pos, order ? order.length : 0)) : 0;
+  if (!order) { order = shuffle(ids, r); pos = 0; }
+  const known = new Set(order);
+  ids.filter((id) => !known.has(id)).forEach((id) => order.splice(pos + Math.floor(r() * (order.length - pos + 1)), 0, id));
+  const size = Math.min(n, ids.length);
+  let out = order.slice(pos, pos + size);
+  pos += out.length;
+  if (out.length < size) {
+    const taken = new Set(out);
+    const fresh = shuffle(ids.filter((id) => !taken.has(id)), r);
+    const more = fresh.slice(0, size - out.length);
+    order = more.concat(fresh.slice(more.length), out);
+    pos = more.length;
+    out = out.concat(more);
+  }
+  return { ids: out, deck: { order, pos } };
+}
+
+// 段1つの採点。res：画面での答え（choice：番号、flow：矢印の配列、impact：選んだ文字の配列）
+// 戻り値 { ok, missing（流れ：引き忘れた矢印）, extra（流れ：余分な矢印）, rows（影響：行ごとの正誤） }
+function gradeStep(st, res) {
+  if (st.kind === "choice") return { ok: res === st.answer };
+  if (st.kind === "impact") { const rows = st.answer.map((a, i) => Array.isArray(res) && res[i] === a); return { ok: rows.every(Boolean), rows }; }
+  const want = new Set(st.flows.map(flowKey));
+  const got = new Set((Array.isArray(res) ? res : []).filter((f) => f && f.from && f.to).map(flowKey));
+  const missing = [...want].filter((k) => !got.has(k)), extra = [...got].filter((k) => !want.has(k));
+  return { ok: !missing.length && !extra.length, missing, extra };
+}
+
+// 1問の結果：段ごとの正誤と、役割ごとの誤りの数
+function gradeQuestion(q, answers) {
+  const steps = q.steps.map((st, i) => gradeStep(st, answers ? answers[i] : undefined).ok);
+  const miss = {};
+  q.steps.forEach((st, i) => { if (!steps[i]) miss[st.role] = (miss[st.role] || 0) + 1; });
+  return { ok: steps.every(Boolean), steps, miss };
+}
+
+// 論点ごとの集計。stats＝{ id: { n, ok, miss: { 役割: 回数 } } }。誤りの多い順に返す
+function topicSummary(stats, questions, roles) {
+  const byTopic = new Map();
+  questions.forEach((q) => {
+    const s = stats[q.id];
+    if (!s || !s.n) return;
+    const t = byTopic.get(q.topic) || { topic: q.topic, category: q.category, n: 0, ok: 0, miss: {} };
+    t.n += s.n; t.ok += s.ok || 0;
+    roles.forEach((r) => { if (s.miss && s.miss[r]) t.miss[r] = (t.miss[r] || 0) + s.miss[r]; });
+    byTopic.set(q.topic, t);
+  });
+  return [...byTopic.values()].sort((a, b) => (b.n - b.ok) / b.n - (a.n - a.ok) / a.n || b.n - a.n);
+}
+
+// 解説を見出しごとに分ける：[{ head, body }]
+function splitExplanation(text) {
+  const out = [];
+  String(text).split(/(?=【(?:結論|なぜ|つまずき|実務|根拠)】)/).forEach((part) => {
+    const m = part.match(/^【(.+?)】([\s\S]*)$/);
+    if (m) out.push({ head: m[1], body: m[2].trim() });
+  });
+  return out;
+}
+
+// 2つの箱の間の矢印の端点（箱の縁で切る）
+function edgePoints(d, a, b) {
+  const w = d.boxW, hh = d.boxH;
+  const ca = [a.x + w / 2, a.y + hh / 2], cb = [b.x + w / 2, b.y + hh / 2];
+  const clip = (c, toward) => {
+    const dx = toward[0] - c[0], dy = toward[1] - c[1];
+    if (!dx && !dy) return c;
+    const t = Math.min(dx ? (w / 2) / Math.abs(dx) : Infinity, dy ? (hh / 2) / Math.abs(dy) : Infinity);
+    return [c[0] + dx * t, c[1] + dy * t];
+  };
+  return [clip(ca, cb), clip(cb, ca)];
+}
+
+if (typeof module !== "undefined") module.exports = { checkConfig, checkDiagram, stepProblems, questionProblems, validateQuestions, mulberry32, shuffle, dealFromDeck, gradeStep, gradeQuestion, topicSummary, splitExplanation, edgePoints, flowKey, KINDS, SECTIONS };
+</script>
+
+<script id="riron-ui">
+// ============================================================================
+// 3) 画面
+// ============================================================================
+(function () {
+  const app = document.getElementById("app");
+  const KEY = { deck: "boki1_riron_deck_", stats: "boki1_riron_stats2", history: "boki1_riron_history2", session: "boki1_riron_session2", theme: "boki1_riron_theme" };
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null || v === undefined ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* 保存できない環境（プライベートブラウズなど）でも動かす */ } };
+  const del = (k) => { try { localStorage.removeItem(k); } catch (e) { /* 同上 */ } };
+  const SVGNS = "http://www.w3.org/2000/svg";
+  // 画面を入れ替える（配列・null が混ざっていてもよい）
+  const mount = (...kids) => app.replaceChildren(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+
+  function h(tag, attrs, ...children) {
+    const el = document.createElement(tag);
+    if (attrs) Object.entries(attrs).forEach(([k, v]) => {
+      if (v === null || v === undefined || v === false) return;
+      if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k === "class") el.className = v;
+      else if (k === "style") el.style.cssText = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    });
+    children.flat(Infinity).forEach((c) => { if (c !== null && c !== undefined && c !== false) el.append(c instanceof Node ? c : String(c)); });
+    return el;
+  }
+  function s(tag, attrs, ...children) {
+    const el = document.createElementNS(SVGNS, tag);
+    if (attrs) Object.entries(attrs).forEach(([k, v]) => { if (v !== null && v !== undefined) el.setAttribute(k, v); });
+    children.flat(Infinity).forEach((c) => { if (c) el.append(c instanceof Node ? c : String(c)); });
+    return el;
+  }
+
+  const checked = checkConfig(CONFIG);
+  const cfg = checked.config;
+  const data = validateQuestions(QUESTIONS, cfg, DIAGRAMS);
+  const pool = data.valid;
+  const byId = new Map(pool.map((q) => [q.id, q]));
+  document.title = cfg.appTitle;
+  const poolOf = (g) => pool.filter((q) => !g.categories || g.categories.includes(q.category));
+
+  // ---------------- トップ画面 ----------------
+  function top() {
+    window.scrollTo(0, 0);
+    const stats = load(KEY.stats, {});
+    const sess = load(KEY.session, null);
+    const live = sess && Array.isArray(sess.items) && sess.idx < sess.items.length;
+    const sum = topicSummary(stats, pool, cfg.roles).filter((t) => t.n > t.ok).slice(0, 8);
+    const usedRoles = cfg.roles.filter((r) => sum.some((t) => t.miss[r]));
+    const theme = load(KEY.theme, "auto");
+    mount(
+      h("h1", null, cfg.appTitle),
+      h("p", { class: "sub" }, "取引文を読んで「何が起きているか」を読み解き、勘定連絡図のどこを流れるか、なぜそうなるかを段を追って答えます。全" + pool.length + "問・v" + cfg.version + "（" + cfg.updated + "）"),
+      (data.errors.length || checked.issues.length) ? h("div", { class: "err" }, h("b", null, "設定・問題に直すところがあります（その問題は出しません）"), h("ul", null, checked.issues.concat(data.errors).map((m) => h("li", { class: "small" }, m)))) : null,
+      live ? h("button", { class: "btn primary", onclick: () => run(sess) }, "続きから（第" + (sess.idx + 1) + "問 / " + sess.items.length + "問）") : null,
+      cfg.groups.map((g) => {
+        const n = poolOf(g).length;
+        return h("button", { class: "btn" + (!live && g.key === "all" ? " primary" : ""), disabled: !n, onclick: () => start(g) }, g.label + "（" + Math.min(cfg.quizSize, n) + "問）");
+      }),
+      h("div", { class: "card" },
+        h("b", null, "つまずいている論点"),
+        sum.length
+          ? h("table", { class: "res" },
+              h("tr", null, h("th", null, "論点"), h("th", null, "解いた"), usedRoles.map((r) => h("th", null, r + "×"))),
+              sum.map((t) => h("tr", null, h("td", null, t.topic, h("div", { class: "small muted" }, t.category)), h("td", { class: "n" }, t.ok + "/" + t.n), usedRoles.map((r) => h("td", { class: "n" }, t.miss[r] ? h("span", { class: "warn" }, t.miss[r]) : "0")))))
+          : h("p", { class: "small muted" }, "まだ記録がありません。解くと、どの論点の、どの段（読み解き・流れ・理由など）でつまずいたかがここに出ます。")),
+      h("div", { class: "small muted", style: "margin-top:16px" },
+        "表示：", h("span", { class: "seg3" }, [["auto", "自動"], ["light", "ライト"], ["dark", "ダーク"]].map(([k, l]) =>
+          h("button", { class: theme === k ? "sel" : "", onclick: () => { save(KEY.theme, k); if (k === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", k); top(); } }, l)))),
+      h("details", { class: "small muted", style: "margin-top:12px" }, h("summary", null, "更新履歴"), h("ul", null, cfg.changelog.map(([d, t]) => h("li", null, d + "　" + t)))));
+  }
+
+  function start(g) {
+    const ids = poolOf(g).map((q) => q.id);
+    const r = dealFromDeck(load(KEY.deck + g.key, null), ids, cfg.quizSize, Math.random);
+    save(KEY.deck + g.key, r.deck);
+    // 選択肢の並びは毎回入れ替える（正解の位置で答えがわからないように）。perms[段]＝表示の並び（元の番号－1）
+    const sess = { group: g.key, idx: 0, items: r.ids.map((id) => ({ id, perms: byId.get(id).steps.map((st) => (st.kind === "choice" ? shuffle(st.options.map((_, i) => i), Math.random) : null)), g: null })) };
+    save(KEY.session, sess);
+    run(sess);
+  }
+
+  // ---------------- 出題 ----------------
+  function run(sess) {
+    sess.items = sess.items.filter((it) => byId.has(it.id)); // 問題が消えていたら外す
+    while (sess.idx < sess.items.length && sess.items[sess.idx].g) sess.idx++; // 答え終わった問題は飛ばす
+    save(KEY.session, sess);
+    if (sess.idx >= sess.items.length) return result(sess);
+    window.scrollTo(0, 0);
+    const it = sess.items[sess.idx], q = byId.get(it.id);
+    const ans = q.steps.map((st) => (st.kind === "flow" ? [] : st.kind === "impact" ? st.rows.map(() => null) : null));
+    let cur = 0;            // いま答えている段
+    let graded = false;     // いまの段を採点済みか（解説・正解を表示中）
+    let pickFrom = null;    // 勘定連絡図で、元として選んだ箱
+    const area = h("div");
+    const nextBox = h("div", { class: "next" });
+    const bar = h("div", { class: "bar", style: "grid-template-columns: repeat(" + sess.items.length + ", 1fr)" },
+      sess.items.map((x, i) => h("i", { class: i === sess.idx ? "cur" : x.g ? (x.g.ok ? "ok" : x.g.steps.some(Boolean) ? "part" : "ng") : "" })));
+    mount(
+      h("div", { class: "head" },
+        h("button", { class: "home-btn", onclick: top }, "‹ トップ"),
+        h("b", null, "第" + (sess.idx + 1) + "問 / " + sess.items.length + "問"),
+        h("span", { class: "tag", style: "--cat:" + cfg.categoryColors[q.category] }, q.category)),
+      bar,
+      h("div", { class: "card" }, h("p", { class: "kind" }, q.topic), h("p", { class: "scene" }, q.scene), area),
+      nextBox);
+
+    let jump = false;       // 次の段へ進んだ直後：新しい段が見える位置までスクロールする
+    function render() {
+      const keep = window.scrollY;
+      area.replaceChildren();
+      nextBox.replaceChildren();
+      if (q.diagram) area.append(diagramView());
+      q.steps.forEach((st, i) => { if (i <= cur) area.append(stepView(st, i)); });
+      const done = cur >= q.steps.length - 1 && graded;
+      if (!graded) {
+        const st = q.steps[cur], a = ans[cur];
+        const ready = st.kind === "choice" ? a !== null : st.kind === "impact" ? a.every((x) => x !== null) : a.length > 0;
+        nextBox.append(h("button", { class: "btn primary", disabled: !ready, onclick: () => { graded = true; pickFrom = null; render(); } }, "決定"));
+      } else if (!done) {
+        nextBox.append(h("button", { class: "btn primary", onclick: () => { cur++; graded = false; jump = true; render(); } }, "次の段へ"));
+      } else {
+        if (!it.g) { it.g = gradeQuestion(q, ans); record(q, it.g); save(KEY.session, sess); }
+        area.append(explanationView(q));
+        nextBox.append(h("button", { class: "btn primary", onclick: () => { sess.idx++; save(KEY.session, sess); run(sess); } }, sess.idx + 1 < sess.items.length ? "次の問題へ" : "結果を見る"));
+      }
+      window.scrollTo(0, keep);
+      if (jump) {
+        jump = false;
+        // 新しい段の頭を、上に貼り付いている勘定連絡図のすぐ下に出す
+        const el = area.querySelector('.step[data-step="' + cur + '"]'), fw = area.querySelector(".flow-wrap");
+        if (el) window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + window.scrollY - (fw ? fw.getBoundingClientRect().height : 0) - 12));
+      }
+    }
+
+    // 段の表示
+    function stepView(st, i) {
+      const isCur = i === cur, showResult = !isCur || graded;
+      const gr = showResult ? gradeStep(st, ans[i]) : null;
+      const box = h("div", { class: "step" + (showResult ? " done" : "") + (i < cur ? " old" : ""), "data-step": i },
+        h("div", { class: "step-h" }, h("span", { class: "role" }, st.role), h("div", null, st.text ? h("p", { class: "step-text" }, st.text) : null, h("p", { class: "ask" }, st.ask))));
+      if (st.kind === "choice") box.append(choices(st, i, showResult));
+      if (st.kind === "impact") box.append(impactView(st, i, showResult));
+      if (st.kind === "flow") box.append(chipsView(st, i, showResult, gr));
+      if (showResult) {
+        box.append(h("p", { class: "verdict " + (gr.ok ? "ok" : "ng") }, gr.ok ? "○ 正しいです" : "× " + wrongText(st, i, gr)));
+        if (st.note) box.append(h("div", { class: "note" }, st.note));
+        else if (st.kind === "flow") box.append(h("div", { class: "note" }, st.flows.map((f) => "（借）" + f.to + "／（貸）" + f.from).join("\n")));
+      }
+      return box;
+    }
+    function wrongText(st, i, gr) {
+      if (st.kind === "choice") return "正しくは " + (it.perms[i] ? it.perms[i].indexOf(st.answer - 1) + 1 : st.answer) + " です";
+      if (st.kind === "impact") return "違う項目があります（緑が正しい答え）";
+      const parts = [];
+      if (gr.missing.length) parts.push("足りない矢印：" + gr.missing.join("、"));
+      if (gr.extra.length) parts.push("余分な矢印：" + gr.extra.join("、"));
+      return parts.join("／") + "（図の緑の点線が正しい流れ）";
+    }
+
+    function choices(st, i, done) {
+      const perm = Array.isArray(it.perms[i]) && it.perms[i].length === st.options.length ? it.perms[i] : st.options.map((_, k) => k);
+      return h("div", { class: "opts" }, perm.map((oi, k) => {
+        const n = oi + 1, picked = ans[i];
+        const cls = "opt" + (done ? (n === st.answer ? " right" : n === picked ? " wrong" : "") : n === picked ? " sel" : "");
+        return h("button", { class: cls, disabled: done, "data-n": n, onclick: () => { ans[i] = n; render(); } }, (k + 1) + ". " + st.options[oi]);
+      }));
+    }
+
+    function impactView(st, i, done) {
+      return h("div", { class: "imp" }, st.rows.map((name, r) => h("div", { class: "imp-row" },
+        h("div", { class: "imp-name" }, name),
+        h("div", { class: "seg", role: "group", "aria-label": name }, cfg.impactChoices.map((c) => {
+          const cls = done ? (c === st.answer[r] ? "right" : c === ans[i][r] ? "wrong" : "") : c === ans[i][r] ? "sel" : "";
+          return h("button", { class: cls, disabled: done, onclick: () => { ans[i][r] = c; render(); } }, c);
+        })))));
+    }
+
+    // 引いた矢印の一覧（×で消せる）。採点後は正誤の色
+    function chipsView(st, i, done, gr) {
+      const list = ans[i];
+      const want = new Set(st.flows.map(flowKey));
+      const chips = list.map((f, k) => {
+        const key = flowKey(f);
+        return h("span", { class: "chip" + (done ? (want.has(key) ? " ok" : " ng") : "") }, f.from + " → " + f.to,
+          done ? null : h("button", { "aria-label": "この矢印を消す", onclick: () => { list.splice(k, 1); render(); } }, "×"));
+      });
+      if (done) gr.missing.forEach((key) => chips.push(h("span", { class: "chip miss" }, key.replace("→", " → "), "（引き忘れ）")));
+      return h("div", { class: "chips" }, chips.length ? chips : h("span", { class: "small muted" }, "まだ矢印がありません"));
+    }
+
+    // 勘定連絡図：これまでの段の正しい矢印（灰色）＋いまの段の矢印。いまの段が流れなら、箱をタップして矢印を引く
+    function diagramView() {
+      const d = DIAGRAMS[q.diagram];
+      const box = new Map(d.boxes.map((b) => [b.id, b]));
+      const st = q.steps[cur];
+      const picking = st.kind === "flow" && !graded;
+      const svg = s("svg", { class: "flow", viewBox: "0 0 " + d.w + " " + d.h, role: "img", "aria-label": d.title });
+      const mk = (id, color) => s("marker", { id: id + "-" + q.id, viewBox: "0 0 10 10", refX: "9", refY: "5", markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse" }, s("path", { d: "M0,0 L10,5 L0,10 z", style: "fill:" + color }));
+      svg.append(s("defs", null, mk("m", "var(--primary)"), mk("m-done", "var(--done)"), mk("m-ok", "var(--correct)"), mk("m-ng", "var(--wrong)")));
+      const line = (f, cls, m) => { const [p1, p2] = edgePoints(d, box.get(f.from), box.get(f.to)); return s("line", { x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1], class: cls, "marker-end": m ? "url(#" + m + "-" + q.id + ")" : null, "data-flow": flowKey(f) }); };
+      if (q.showRoutes) d.routes.forEach(([f, t]) => svg.append(line({ from: f, to: t }, "route")));
+      (d.labels || []).forEach((l) => svg.append(s("text", { x: l.x, y: l.y, class: "dlabel" }, l.text))); // 図の中の見出し（例：本社の帳簿）
+      // これまでの段：正しい矢印を灰色で残す（時系列の問題で、勘定連絡図ができあがっていく）
+      const drawn = new Set();
+      q.steps.forEach((x, i) => { if (x.kind === "flow" && (i < cur || (i === cur && graded))) x.flows.forEach((f) => { if (i < cur && !drawn.has(flowKey(f))) { drawn.add(flowKey(f)); svg.append(line(f, "arrow done", "m-done")); } }); });
+      if (st.kind === "flow") {
+        const want = new Set(st.flows.map(flowKey));
+        ans[cur].forEach((f) => svg.append(line(f, "arrow" + (graded ? (want.has(flowKey(f)) ? " ok" : " ng") : ""), graded ? (want.has(flowKey(f)) ? "m-ok" : "m-ng") : "m")));
+        if (graded) { const got = new Set(ans[cur].map(flowKey)); st.flows.forEach((f) => { if (!got.has(flowKey(f))) svg.append(line(f, "arrow ans", "m-ok")); }); }
+      }
+      d.boxes.forEach((b) => {
+        const g = s("g", { class: "box" + (picking ? " tap" : "") + (picking && pickFrom === b.id ? " from" : ""), "data-id": b.id, role: picking ? "button" : null, tabindex: picking ? "0" : null, "aria-label": b.id },
+          s("rect", { x: b.x, y: b.y, width: d.boxW, height: d.boxH, rx: 4 }),
+          s("text", { x: b.x + d.boxW / 2, y: b.y + d.boxH / 2 }, b.label || b.id));
+        if (picking) {
+          // 1回目のタップ＝元、2回目＝先で矢印を1本引く。元をもう一度タップで取り消し。同じ矢印は2本引かない
+          const pick = () => {
+            if (!pickFrom) pickFrom = b.id;
+            else if (pickFrom === b.id) pickFrom = null;
+            else { const f = { from: pickFrom, to: b.id }; if (!ans[cur].some((x) => flowKey(x) === flowKey(f))) ans[cur].push(f); pickFrom = null; }
+            render();
+          };
+          g.addEventListener("click", pick);
+          g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+        }
+        svg.append(g);
+      });
+      const help = !picking ? "" : pickFrom ? "「" + pickFrom + "」から、どこへ流れますか（同じ箱をもう一度タップで取り消し）" : "流れの「元」の勘定 → 「先」の勘定の順にタップすると、矢印が引けます";
+      return h("div", { class: "flow-wrap" }, svg, h("p", { class: "flow-help" }, help));
+    }
+
+    render();
+  }
+
+  function explanationView(q) {
+    const fmt = (body) => body.split("\n").map((l) => {
+      const t = l.trim();
+      if (!t) return null;
+      if (t.startsWith("ひとことで：")) return h("p", { class: "key" }, t);
+      const un = /（項番号は未確認）|項番号は未確認/.test(t);
+      return h("p", null, t, un ? h("span", { class: "unconfirmed" }, " ※原文との照合が必要") : null);
+    });
+    return h("div", { class: "ex" }, splitExplanation(q.explanation).map((p) => {
+      if (p.head === "結論" || p.head === "なぜ") return h("div", { class: "sec" }, h("div", { class: "sec-h" }, "【" + p.head + "】"), fmt(p.body));
+      return h("details", { open: p.head === "つまずき" ? true : null }, h("summary", null, p.head), fmt(p.body));
+    }));
+  }
+
+  // 記録：問題ごとの回数・全段正解の回数・役割ごとの誤りの数
+  function record(q, g) {
+    const stats = load(KEY.stats, {});
+    const st = stats[q.id] || { n: 0, ok: 0, miss: {} };
+    st.n++; if (g.ok) st.ok++;
+    Object.entries(g.miss).forEach(([r, k]) => { st.miss[r] = (st.miss[r] || 0) + k; });
+    stats[q.id] = st;
+    save(KEY.stats, stats);
+  }
+
+  // ---------------- 結果 ----------------
+  function result(sess) {
+    window.scrollTo(0, 0);
+    del(KEY.session);
+    const items = sess.items.filter((it) => it.g);
+    const ok = items.filter((it) => it.g.ok).length;
+    const hist = load(KEY.history, []);
+    hist.push({ date: new Date().toISOString(), group: sess.group, n: items.length, ok });
+    save(KEY.history, hist.slice(-50));
+    mount(
+      h("h1", null, "結果：" + ok + " / " + items.length + "問 全段正解"),
+      h("div", { class: "card" }, h("table", { class: "res" },
+        h("tr", null, h("th", null, "問題"), h("th", null, "段ごとの結果")),
+        items.map((it, i) => {
+          const q = byId.get(it.id);
+          return h("tr", null, h("td", null, (i + 1) + ". " + q.topic, h("div", { class: "small muted" }, q.category)),
+            h("td", null, q.steps.map((st, k) => h("div", { class: "small" }, h("span", { class: it.g.steps[k] ? "mk-ok" : "mk-ng" }, it.g.steps[k] ? "○ " : "× "), st.role + (st.text ? "（" + st.text.slice(0, 1) + "）" : "")))));
+        }))),
+      h("button", { class: "btn primary", onclick: () => start(cfg.groups.find((g) => g.key === sess.group) || cfg.groups[0]) }, "同じ範囲でもう一度"),
+      h("button", { class: "btn", onclick: top }, "トップへ"));
+  }
+
+  top();
+})();
+</script>
+</body>
+</html>
